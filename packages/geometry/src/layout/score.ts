@@ -137,7 +137,9 @@ export const CONVERSATION = { from: 0.9, to: 2.6 };
 
 /** How well a seat is placed to talk: the nearest other seat at a distance to talk across. */
 function talk(seat: Piece, seats: readonly Piece[]): number {
-  const nearest = Math.min(...seats.filter((s) => s !== seat).map((s) => distance(at(s), at(seat))));
+  const nearest = Math.min(
+    ...seats.filter((s) => s !== seat).map((s) => distance(at(s), at(seat))),
+  );
   return within(nearest, CONVERSATION.from, CONVERSATION.to, 1.5);
 }
 
@@ -494,10 +496,11 @@ export function scoreRoom(
         .filter((p) => p.product.category === 'desk')
         .map((desk) => relationScore({ kind: 'near_window', item: desk.ref }, byRef, ctx) ?? 0),
     );
+    const windowCenters = ctx.windows.map((w) => w.center);
     features.desk_light = mean(
       standing
         .filter((p) => p.product.category === 'desk')
-        .map((desk) => deskLight(desk, ctx.windows.map((w) => w.center))),
+        .map((desk) => deskLight(desk, windowCenters)),
     );
     // Windows kept clear of anything taller than their sill, 40 cm in front of them.
     const windows = ctx.faces.flatMap((f) =>
