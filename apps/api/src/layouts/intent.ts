@@ -21,11 +21,21 @@ import { describeHome } from './describe';
 // malformed one, or one that picks products it wasn't offered, leaves out a must-have or goes
 // over budget, is sent back once with what's wrong.
 
-/** The prompt that asks for an intent, versioned: every layout records which one it used. */
-export const LAYOUT_INTENT_PROMPT = {
-  version: 'layout-intent.v1',
-  text: readFileSync(new URL('../prompts/layout-intent.v1.md', import.meta.url), 'utf8'),
+const intentPrompt = (version: string) => ({
+  version,
+  text: readFileSync(new URL(`../prompts/${version}.md`, import.meta.url), 'utf8'),
+});
+
+/** The prompts that ask for an intent, versioned: every layout records which one it used. */
+export const LAYOUT_INTENT_PROMPTS = {
+  v1: intentPrompt('layout-intent.v1'),
+  /** v1 with rules from published design guidance (docs/design-rules.md), on trial (M7b). */
+  v2: intentPrompt('layout-intent.v2'),
 };
+export type IntentPrompt = (typeof LAYOUT_INTENT_PROMPTS)[keyof typeof LAYOUT_INTENT_PROMPTS];
+
+/** The prompt intents are asked with unless another is chosen. */
+export const LAYOUT_INTENT_PROMPT: IntentPrompt = LAYOUT_INTENT_PROMPTS.v1;
 
 /** Added to it to furnish one room again around the rest of the home (M5). */
 export const LAYOUT_ROOM_PROMPT = {
@@ -82,6 +92,8 @@ export type IntentOptions = {
   effort: ClaudeEffort;
   client?: IntentClient;
   timeoutMs?: number;
+  /** By default LAYOUT_INTENT_PROMPT. */
+  prompt?: IntentPrompt;
 };
 
 export interface IntentWriter {
@@ -170,10 +182,13 @@ function readAnswer(message: Anthropic.Message): LayoutIntent {
 }
 
 /** The first message: the prompt, the home, what was asked for, and the catalog to pick from. */
-export function intentMessage(request: IntentRequest): string {
+export function intentMessage(
+  request: IntentRequest,
+  prompt: IntentPrompt = LAYOUT_INTENT_PROMPT,
+): string {
   const { plan, inputs, candidates, again } = request;
   return [
-    LAYOUT_INTENT_PROMPT.text,
+    prompt.text,
     ...(again ? [LAYOUT_ROOM_PROMPT.text] : []),
     '# The home',
     describeHome(plan, inputs.roomIds),
@@ -214,6 +229,7 @@ export function furnitureText(
  */
 export function claudeIntentWriter(options: IntentOptions): IntentWriter {
   const client = options.client ?? new Anthropic({ apiKey: options.apiKey });
+  const prompt = options.prompt ?? LAYOUT_INTENT_PROMPT;
 
   async function ask(
     messages: Anthropic.MessageParam[],
@@ -278,9 +294,9 @@ export function claudeIntentWriter(options: IntentOptions): IntentWriter {
 
   return {
     model: options.model,
-    promptVersion: LAYOUT_INTENT_PROMPT.version,
+    promptVersion: prompt.version,
     write: (request, signal) =>
-      ask([{ role: 'user', content: intentMessage(request) }], request, signal),
+      ask([{ role: 'user', content: intentMessage(request, prompt) }], request, signal),
     repair: (previous, request, feedback, signal) =>
       ask(
         [

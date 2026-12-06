@@ -1,4 +1,4 @@
-// pnpm layouts:eval [--model <model>] [--effort <level>] [--seeds <n>] [--yes] [homes...]
+// pnpm layouts:eval [--model <model>] [--effort <level>] [--prompt v1|v2] [--seeds <n>] [--yes] [homes...]
 //
 // Furnishes each test home (the fixtures, and the eval plans as Opus read them) with fixed
 // inputs, and reports validity, scores, time and cost, with a contact sheet of every home from
@@ -10,12 +10,13 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { validateLayout } from '@roomie/geometry';
 import { Product } from '@roomie/schema';
+import { z } from 'zod';
 import { loadConfig } from '../config';
 import { ClaudeEffort, readingCost } from '../plan-reader/claude';
 import { pickCandidates } from './candidates';
 import { contactSheet, formatLayoutReport, type HomeResult, homeSvg, IntentCache } from './eval';
 import { generateHome } from './generate';
-import { claudeIntentWriter, type IntentWriter } from './intent';
+import { claudeIntentWriter, type IntentWriter, LAYOUT_INTENT_PROMPTS } from './intent';
 import { testHomes, testInputs } from './test-homes';
 
 const root = fileURLToPath(new URL('../../../../', import.meta.url));
@@ -25,7 +26,7 @@ const option = (name: string) => {
   const i = args.indexOf(name);
   return i >= 0 ? args[i + 1] : undefined;
 };
-const withValue = ['--model', '--effort', '--seeds'];
+const withValue = ['--model', '--effort', '--prompt', '--seeds'];
 const only = args.filter((a, i) => !a.startsWith('--') && !withValue.includes(args[i - 1]!));
 
 if (!config.layout) {
@@ -36,6 +37,7 @@ const writer = claudeIntentWriter({
   ...config.layout,
   model: option('--model') ?? config.layout.model,
   effort: ClaudeEffort.parse(option('--effort') ?? config.layout.effort),
+  prompt: LAYOUT_INTENT_PROMPTS[z.enum(['v1', 'v2']).parse(option('--prompt') ?? 'v1')],
 });
 const cache = new IntentCache(path.join(config.dataDir, 'cache', 'layout-intent'));
 const catalog = Product.array()

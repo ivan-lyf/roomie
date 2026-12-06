@@ -3,7 +3,13 @@ import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { itemOutline, wallOutline } from '@roomie/geometry';
 import type { Floorplan, Placement, Product, Vec2 } from '@roomie/schema';
-import { type IntentRequest, type IntentResult, type IntentWriter, intentMessage } from './intent';
+import {
+  type IntentRequest,
+  type IntentResult,
+  type IntentWriter,
+  intentMessage,
+  LAYOUT_INTENT_PROMPTS,
+} from './intent';
 
 // pnpm layouts:eval's parts (PLAN.md M4): intents cached so reruns cost nothing, the furnished
 // homes drawn from above for a person to judge, and the report.
@@ -23,7 +29,11 @@ export class IntentCache {
   constructor(private readonly dir: string) {}
 
   firstKey(writer: Pick<IntentWriter, 'model' | 'promptVersion'>, request: IntentRequest) {
-    return sha(`${writer.model}\n${writer.promptVersion}\n${intentMessage(request)}`);
+    // The prompt's text is in the key, so editing a prompt asks again.
+    const prompt = Object.values(LAYOUT_INTENT_PROMPTS).find(
+      (p) => p.version === writer.promptVersion,
+    );
+    return sha(`${writer.model}\n${writer.promptVersion}\n${intentMessage(request, prompt)}`);
   }
 
   async has(key: string): Promise<boolean> {
