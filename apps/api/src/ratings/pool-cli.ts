@@ -1,5 +1,5 @@
-// pnpm ratings:pool [--seeds <n>] [--models <a,b>] [--compare <weights.json> [--label <name>]]
-//                   [homes...]
+// pnpm ratings:pool [--seeds <n>] [--models <a,b>] [--prompt v1|v2]
+//                   [--compare <weights.json> [--label <name>]] [homes...]
 //
 // The pool of layouts to rate on /admin/rate (PLAN.md M7): adds each test home to the database
 // once, then furnishes it from the intents `layouts:eval` cached, Haiku's and Opus's, with seeds
@@ -10,6 +10,9 @@
 // from the same intent and seeds, once by the current weights and once by those in the file,
 // each logged under its weights' name ("current", and the file's name or --label), to rate at
 // /admin/rate?compare=<name>.
+//
+// With --prompt v2, from the intents `layouts:eval --prompt v2` cached (M7b), for the judge and
+// the blind check of v2 against v1.
 
 import { randomUUID } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
@@ -22,7 +25,7 @@ import { DEFAULT_LAYOUT_MODEL, loadConfig } from '../config';
 import { createDb } from '../db/client';
 import { IntentCache } from '../layouts/eval';
 import { generateHome } from '../layouts/generate';
-import { type IntentWriter, LAYOUT_INTENT_PROMPT } from '../layouts/intent';
+import { type IntentWriter, LAYOUT_INTENT_PROMPTS } from '../layouts/intent';
 import { logGeneration } from '../layouts/log';
 import { testHomes, testInputs } from '../layouts/test-homes';
 import { nextSeed, testHomePlan } from './pool';
@@ -34,9 +37,10 @@ const option = (name: string) => {
   const i = args.indexOf(name);
   return i >= 0 ? args[i + 1] : undefined;
 };
-const withValue = ['--seeds', '--models', '--compare', '--label'];
+const withValue = ['--seeds', '--models', '--prompt', '--compare', '--label'];
 const only = args.filter((a, i) => !a.startsWith('--') && !withValue.includes(args[i - 1]!));
 const compareFile = option('--compare');
+const prompt = LAYOUT_INTENT_PROMPTS[z.enum(['v1', 'v2']).parse(option('--prompt') ?? 'v1')];
 const seeds = Number(option('--seeds') ?? (compareFile ? 8 : 12));
 const models = (
   option('--models') ??
@@ -72,7 +76,7 @@ const cachedOnly = (model: string): IntentWriter =>
   cache.wrap(
     {
       model,
-      promptVersion: LAYOUT_INTENT_PROMPT.version,
+      promptVersion: prompt.version,
       write: () => Promise.reject(new Error('not cached')),
       repair: () => Promise.reject(new Error('not cached')),
     },
