@@ -269,8 +269,10 @@ def main() -> None:
     feats = room_features(weights)
     w0 = np.array([weights["room"][f] for f in feats], dtype=float)
     everything = load(args.ratings)
-    df = select(everything, args.sources.split(","))
-    held = select(everything, args.check_on.split(",")) if args.check_on else None
+    checks = args.check_on.split(",") if args.check_on else []
+    # What's checked on is never fitted on, whatever --sources says.
+    df = select(everything, [s for s in args.sources.split(",") if s not in checks])
+    held = select(everything, checks) if checks else None
     decided = int((df["winner"] != "same").sum())
     if decided < MIN_DECIDED:
         print(f"{decided} ratings with a winner: fitting needs at least {MIN_DECIDED}.")
