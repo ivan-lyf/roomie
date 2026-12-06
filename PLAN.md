@@ -595,6 +595,21 @@ All of M7 comes to about $0.30–0.50 of the roughly $1.40 left on the Claude ke
 
 Out of M7: the learned reward model (LightGBM, after several hundred pairs, §7), the vision judge and its screenshots, users' own edits as signals (§7), dragging items to fix a layout on the rating page, voice notes, rating by anyone but admins, fine-tuning, and the user-facing design (M8).
 
+### M7b — Learning from design rules instead of hand ratings
+Decided with Ivan on 2026-12-06: no rating 100+ pairs by hand. Published design guidance goes into a rulebook; the rules become prompt lines, scorer features and an AI judge's rubric; the judge rates pairs for the fit; Ivan checks the result once, with about 20 blind pairs.
+- [x] `docs/design-rules.md`: 35 rules from 30 cited sources, in our own words, each marked `what`, `where`, `hard` or `taste`, with an audit against the scorer, validator and prompt
+- [x] Four scorer features from the rules the scorer didn't measure: `conversation` (LR-03), `bed_door` (BR-03), `sofa_back` (LR-07), `desk_light` (OF-01). `layouts:eval` from cache stays 16 of 16 valid (mean score 0.88)
+- [x] `layout-intent.v2`: the `what` rules (scale, rug size, lamps, a second armchair over about 20 m², nightstand height, dining table size, desk side-on to a window). v1 stays the default; `layouts:eval --prompt v2` and `ratings:pool --prompt v2` use it
+- [x] A drawing of a furnished room from above (`ratings/drawing.ts`), each item labelled by its id
+- [x] The judge (`ratings/judge.ts`, `judge-room.v1`, `pnpm ratings:judge`): two drawings and measured pieces a pair, five pairs a request on Gemini's free tier (Haiku behind `--yes`), each pair asked both ways round, only an agreed pick counts. Saved as ratings with `source: 'judge'` (migration `0012`), which the rating page leaves out. Sanity check on 10 pairs of the demo home, one side broken on purpose: 10 of 10 right, both orders agreeing every time
+- [x] `fit_weights.py --sources judge --check-on pair`: fits on the judge's ratings, checks on Ivan's, and reports the rules the judge cites
+- [ ] v2 on the 16 test homes (about $0.05 on Haiku): blocked, the Claude key in `.env` is refused (401)
+- [ ] `pnpm db:migrate`, the pool, and the judge's run: blocked, the dev database's Supabase project isn't found (`DATABASE_URL`)
+- [ ] The fit, then Ivan's ~20 blind pairs of fitted against hand-set weights and v2 against v1; the judge rates the same pairs, for its agreement with Ivan
+- Open decisions for Ivan: the dresser's clearance (0.6 m now, sources say 0.9 m, BR-05) and the dining table's (0.6 m now, sources say 0.75 m, DN-01). Both left as they are.
+
+**Done when:** the judge has rated the pool, the fitted weights and v2 either win Ivan's blind pairs or this section says why they weren't shipped, and the judge's agreement with Ivan is recorded here. `layouts:eval` stays 16 of 16 valid.
+
 ### M8 — Front end
 The screens people use, and a landing page, designed with Claude Design from `docs/frontend-design.md`.
 - [x] A Claude Design pass over the brief: the "Roomie Frontend Prototype" canvas on claude.ai (2026-10-28), screens 0–9 in the drafting-table look
@@ -646,7 +661,7 @@ The API still reports rooms finishing only when the whole job ends, so the progr
 1. **Few-shot prompting** with top-rated layouts, and lessons from your rating notes (M7)
 2. **Best-of-N reranking** with the learned weights
 3. **Learned reward model** (LightGBM → ONNX → onnxruntime-node) once there are several hundred comparisons
-4. **Vision judge:** score screenshots (taken from fixed angles by the rating page's 3D views) against a rubric drawn from the lessons, measure agreement with your ratings
+4. **Vision judge:** M7b's judge works from drawings from above; screenshots from the rating page's 3D views are next, scored against the same rubric, with agreement measured against your ratings
 5. **Implicit signals:** user keeps, swaps, and deletes as training data
 6. **Fine-tuning** only with thousands of high-quality examples
 
