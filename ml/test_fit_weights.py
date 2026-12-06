@@ -99,6 +99,20 @@ class FitWeights(unittest.TestCase):
             run("--ship")
             self.assertEqual(json.loads(weights.read_text()), candidate)
 
+    def test_fits_on_some_sources_and_checks_on_others(self):
+        df = made_up(W0, pairs=30)
+        df["source"] = ["judge"] * 20 + ["pair"] * 10
+        df["judge_broken_a"] = ""
+        df["judge_broken_b"] = ["LR-08|LR-03"] * 30
+        self.assertEqual(len(fw.select(df, ["judge"])), 20)
+        self.assertEqual(len(fw.select(df.drop(columns="source"), ["judge"])), 30)
+        check = fw.checked(fw.select(df, ["pair"]), FEATS, W0, W0)
+        self.assertEqual(check["n"], 10)
+        self.assertEqual(check["hand"], check["fitted"])
+        # Only a losing B's rules count.
+        losing_b = int((df["winner"] == "a").sum())
+        self.assertEqual(fw.cited(df), {"LR-08": losing_b, "LR-03": losing_b})
+
     def test_fits_nothing_on_too_few_ratings(self):
         with tempfile.TemporaryDirectory() as d:
             ratings = Path(d) / "r.csv"

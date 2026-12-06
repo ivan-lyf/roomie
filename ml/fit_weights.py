@@ -13,8 +13,11 @@ training and test. The fitted weights go to data/ml/weights-fitted.json, for the
 homes' ratings better than the current ones (lower log loss, and at least the same accuracy).
 Home weights stay as they are: room ratings say nothing about them.
 
+With an AI judge rating in place of a person (M7b), fit on the judge's ratings and check the
+result on the ones people made: --sources judge --check-on pair.
+
     pnpm ratings:export                  # data/ml/ratings.csv and notes.jsonl
-    cd ml && uv run python fit_weights.py [--ship]
+    cd ml && uv run python fit_weights.py [--sources judge] [--check-on pair] [--ship]
 """
 
 from __future__ import annotations
@@ -48,6 +51,13 @@ FLOOR = 0.01
 
 def load(path: Path = RATINGS) -> pd.DataFrame:
     return pd.read_csv(path)
+
+
+def select(df: pd.DataFrame, sources: list[str]) -> pd.DataFrame:
+    """The ratings from these sources only (pair, told, judge); all of them without the column."""
+    if "source" not in df.columns:
+        return df
+    return df[df["source"].isin(sources)].reset_index(drop=True)
 
 
 def room_features(weights: dict) -> list[str]:
@@ -151,6 +161,25 @@ def blamed(df: pd.DataFrame, feats: list[str]) -> dict[str, int]:
     return counts
 
 
+def cited(df: pd.DataFrame) -> dict[str, int]:
+    """How often an AI judge says the losing side breaks each design rule, most often first."""
+    counts: dict[str, int] = {}
+    for _, row in df.iterrows():
+        loser = {"a": "b", "b": "a"}.get(row["winner"])
+        cell = row.get(f"judge_broken_{loser}") if loser else None
+        for rule in filter(None, cell.split("|")) if isinstance(cell, str) else []:
+            counts[rule] = counts.get(rule, 0) + 1
+    return dict(sorted(counts.items(), key=lambda kv: -kv[1]))
+
+
+def checked(df: pd.DataFrame, feats: list[str], w0: np.ndarray, w: np.ndarray) -> dict | None:
+    """How often the hand-set and fitted weights pick the winners of ratings left out of the fit."""
+    if (df["winner"] != "same").sum() == 0:
+        return None
+    fa, fb, y = matrices(df, feats)
+    return {"n": len(df), "hand": accuracy(w0, fa, fb, y), "fitted": accuracy(w, fa, fb, y)}
+
+
 def unmeasured(path: Path = NOTES) -> list[str]:
     """The rules the notes imply about problems no feature measures, as read."""
     if not path.exists():
@@ -167,7 +196,7 @@ def scaled(w: np.ndarray, w0: np.ndarray) -> np.ndarray:
     return w * (w0.sum() / w.sum())
 
 
-def report(df, feats, w0, w, cv, spread, blame, rules) -> str:
+def report(df, feats, w0, w, cv, spread, blame, rules, check=None, rules_cited=None) -> str:
     decided = int((df["winner"] != "same").sum())
     lines = [
         f"# Scorer weights fitted to ratings, {date.today().isoformat()}",
@@ -189,6 +218,15 @@ def report(df, feats, w0, w, cv, spread, blame, rules) -> str:
             f"| {f} | {w0[i]:.2f} | {w[i]:.2f} | {lo[i]:.2f}–{hi[i]:.2f} | {blame.get(f, 0)} |"
         )
     lines += ["", f"Notes blame no feature {blame.get('none', 0)} times."]
+    if check:
+        lines += [
+            "",
+            f"On {check['n']} ratings left out of the fit: the hand-set weights pick the winner "
+            f"{check['hand']:.0%} of the time, the fitted ones {check['fitted']:.0%}.",
+        ]
+    if rules_cited:
+        lines += ["", "Design rules the judge says the losing layout breaks:", ""]
+        lines += [f"- {rule}: {n}" for rule, n in rules_cited.items()]
     if rules:
         lines += ["", "What the notes say that no feature measures:", ""]
         lines += [f"- {r}" for r in rules]
@@ -211,6 +249,16 @@ def main() -> None:
     parser.add_argument("--pull", type=float, default=PULL)
     parser.add_argument("--bootstraps", type=int, default=BOOTSTRAPS)
     parser.add_argument(
+        "--sources",
+        default="pair,told,judge",
+        help="fit on the ratings from these sources, comma-separated",
+    )
+    parser.add_argument(
+        "--check-on",
+        default="",
+        help="also check the fit on the ratings from these sources, left out of it",
+    )
+    parser.add_argument(
         "--ship",
         action="store_true",
         help="write packages/geometry/weights.json too, if the fitted weights do better",
@@ -220,7 +268,9 @@ def main() -> None:
     weights = json.loads(args.weights.read_text())
     feats = room_features(weights)
     w0 = np.array([weights["room"][f] for f in feats], dtype=float)
-    df = load(args.ratings)
+    everything = load(args.ratings)
+    df = select(everything, args.sources.split(","))
+    held = select(everything, args.check_on.split(",")) if args.check_on else None
     decided = int((df["winner"] != "same").sum())
     if decided < MIN_DECIDED:
         print(f"{decided} ratings with a winner: fitting needs at least {MIN_DECIDED}.")
@@ -231,7 +281,10 @@ def main() -> None:
     w = scaled(w, w0)
     cv = cross_validate(df, feats, w0, pull=args.pull)
     spread = np.array([scaled(run, w0) for run in bootstrap(df, feats, w0, args.bootstraps)])
-    text = report(df, feats, w0, w, cv, spread, blamed(df, feats), unmeasured(args.notes))
+    check = checked(held, feats, w0, w) if held is not None else None
+    text = report(
+        df, feats, w0, w, cv, spread, blamed(df, feats), unmeasured(args.notes), check, cited(df)
+    )
     args.report.parent.mkdir(parents=True, exist_ok=True)
     args.report.write_text(text)
     print(text)
