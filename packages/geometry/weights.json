@@ -10,7 +10,11 @@
     "bed_head": 1,
     "desk_window": 0.5,
     "windows": 0.5,
-    "spread": 0.5
+    "spread": 0.5,
+    "conversation": 1,
+    "bed_door": 1,
+    "sofa_back": 0.5,
+    "desk_light": 0.5
   },
   "home": {
     "rooms": 4,

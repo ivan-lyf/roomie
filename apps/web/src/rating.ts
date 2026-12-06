@@ -23,6 +23,10 @@ export const FEATURES: Record<string, string> = {
   desk_window: 'Desk by a window',
   windows: 'Windows left clear',
   spread: 'Pieces spread through the room',
+  conversation: 'Seats near enough to talk',
+  bed_door: 'Bed sees the door, not in line with it',
+  sofa_back: "Sofa's back not to the door",
+  desk_light: 'Daylight from the side of the desk',
 };
 
 /** The room-wide problems, as the toggles say them. */

@@ -167,6 +167,10 @@ describe('solveRoom with other weights', () => {
     bed_head: 0,
     desk_window: 0,
     windows: 0,
+    conversation: 0,
+    bed_door: 0,
+    sofa_back: 0,
+    desk_light: 0,
     spread: 1,
   };
 

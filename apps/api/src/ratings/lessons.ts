@@ -13,8 +13,8 @@ import { ReaderError, type ReaderUsage, spent } from '../plan-reader/reader';
 // feature measures become new scorer features.
 
 export const RATING_LESSONS_PROMPT = {
-  version: 'rating-lessons.v1',
-  text: readFileSync(new URL('../prompts/rating-lessons.v1.md', import.meta.url), 'utf8'),
+  version: 'rating-lessons.v2',
+  text: readFileSync(new URL('../prompts/rating-lessons.v2.md', import.meta.url), 'utf8'),
 };
 
 const MAX_TOKENS = 16_000;

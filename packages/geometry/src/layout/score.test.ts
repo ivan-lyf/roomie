@@ -144,8 +144,10 @@ describe('scoreRoom', () => {
     expect(Object.keys(breakdown).sort()).toEqual(
       [
         'armchairs',
+        'conversation',
         'focal',
         'relations',
+        'sofa_back',
         'spread',
         'tv_view',
         'walkway',
@@ -200,6 +202,57 @@ describe('scoreRoom', () => {
       .breakdown.bed_head!;
     expect(north).toBeCloseTo(0.6);
     expect(west).toBeCloseTo(1);
+  });
+
+  it('wants seats near enough to talk, not too near to get between', () => {
+    const talk = (chair: Piece) =>
+      scoreRoom(living, [sofa, chair], { walkway: false }).breakdown.conversation!;
+    // At the coffee table's end, 1.6 m from the sofa.
+    expect(talk({ ...armchair, placement: { x: 5.6, y: 3.0, rotation: Math.PI } })).toBeCloseTo(1);
+    // Across the room, 4.5 m away.
+    expect(talk({ ...armchair, placement: { x: 8.0, y: 4.3, rotation: -Q } })).toBeLessThan(0.1);
+    // Pressed against the sofa, under 0.9 m from it.
+    expect(talk({ ...armchair, placement: { x: 4.6, y: 2.2, rotation: 0 } })).toBeLessThan(0.75);
+    expect(scoreRoom(living, [sofa], { walkway: false }).breakdown).not.toHaveProperty(
+      'conversation',
+    );
+  });
+
+  it('wants the bed to see the door, but not lie in line with it', () => {
+    const door = (b: Piece) => scoreRoom(bedroom, [b], { walkway: false }).breakdown.bed_door!;
+    // Head on the north wall, the door off to the east of its foot.
+    expect(door(bed)).toBeCloseTo(1);
+    // Head on the west wall, its foot pointing straight at the door.
+    expect(door({ ...bed, placement: { x: 1.65, y: 3.4, rotation: Q } })).toBeCloseTo(0.5);
+    // Head on the east wall right by the door: it's behind the pillow.
+    expect(door({ ...bed, placement: { x: 2.9, y: 3.3, rotation: -Q } })).toBeLessThan(0.1);
+  });
+
+  it('marks a sofa down that shows its back to the door', () => {
+    const back = (s: Piece) => scoreRoom(living, [s], { walkway: false }).breakdown.sofa_back!;
+    // Against the west wall, beside the door.
+    expect(back(sofa)).toBeGreaterThan(0.9);
+    // Floating in the room, its back squarely to the door.
+    expect(back({ ...sofa, placement: { x: 6.0, y: 3.2, rotation: Q } })).toBeCloseTo(0.3);
+    // Facing the door from across the room.
+    expect(back({ ...sofa, placement: { x: 7.9, y: 3.2, rotation: -Q } })).toBeCloseTo(1);
+  });
+
+  it('wants daylight across a desk, not behind the person at it', () => {
+    const desk = products.get(
+      [...products.values()].find((p) => p.category === 'desk')!.articleNo,
+    )!;
+    // The bedroom's window is in the north wall, at x 2.25.
+    const light = (x: number, y: number, rotation: number) =>
+      scoreRoom(bedroom, [{ ref: 'desk', placement: { x, y, rotation }, product: desk }], {
+        walkway: false,
+      }).breakdown.desk_light!;
+    // Out in the room, the person looking east: the window off to their left.
+    expect(light(2.25, 1.5, -Q)).toBeCloseTo(1);
+    // Against the north wall under the window: looking out over the screen.
+    expect(light(2.25, 0.95, 0)).toBeCloseTo(0.6);
+    // In the room facing south, the person's back to the window.
+    expect(light(2.25, 3.0, Math.PI)).toBeLessThan(0.1);
   });
 
   it('leaves out the walkway while searching', () => {

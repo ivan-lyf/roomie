@@ -129,6 +129,66 @@ function view(seat: Piece, tv: Piece): number {
   );
 }
 
+/**
+ * How far apart seats in one group should be, center to center, in meters: far enough to get
+ * between, near enough to talk without raising your voice (docs/design-rules.md LR-03).
+ */
+export const CONVERSATION = { from: 0.9, to: 2.6 };
+
+/** How well a seat is placed to talk: the nearest other seat at a distance to talk across. */
+function talk(seat: Piece, seats: readonly Piece[]): number {
+  const nearest = Math.min(...seats.filter((s) => s !== seat).map((s) => distance(at(s), at(seat))));
+  return within(nearest, CONVERSATION.from, CONVERSATION.to, 1.5);
+}
+
+/** The angle between where a direction points and a point, in degrees, seen from `from`. */
+function angleTo(from: Vec2, direction: Vec2, p: Vec2): number {
+  const to = { x: p.x - from.x, y: p.y - from.y };
+  const length = Math.hypot(to.x, to.y);
+  if (length < 1e-9) return 0;
+  return (Math.acos(Math.max(-1, Math.min(1, dot(direction, to) / length))) * 180) / Math.PI;
+}
+
+/**
+ * How well a bed sees a door (BR-03): seen from the pillow, ahead of it rather than behind, and
+ * not straight past the bed's foot, in line with it.
+ */
+function bedDoor(bed: Piece, door: Vec2): number {
+  const { front } = axes(bed.placement.rotation);
+  const pillow = local(bed, door);
+  const head = {
+    x: bed.placement.x - front.x * (bed.product.dims.d / 2 - 0.3),
+    y: bed.placement.y - front.y * (bed.product.dims.d / 2 - 0.3),
+  };
+  const seen = within(angleTo(head, front, door), 0, 60, 60);
+  const inLine = pillow.along > 0 && Math.abs(pillow.across) < bed.product.dims.w / 2 + 0.2;
+  return seen * (inLine ? 0.5 : 1);
+}
+
+/**
+ * How well a sofa avoids showing its back to a door (LR-07): marked down as the door lies behind
+ * its back, more the more squarely behind.
+ */
+function sofaBack(sofa: Piece, door: Vec2): number {
+  const { across, along } = local(sofa, door);
+  const behind = clamp(-(along + sofa.product.dims.d / 2) / 0.5);
+  const square = within(Math.abs(across), 0, sofa.product.dims.w / 2, 1.5);
+  return 1 - 0.7 * behind * square;
+}
+
+/**
+ * How well the daylight falls on a desk (OF-01): the nearest window beside the person sitting at
+ * it is best, ahead of them (behind the screen) will do, behind them glares on the screen.
+ */
+function deskLight(desk: Piece, windows: readonly Vec2[]): number {
+  const window = windows.reduce((a, b) => (distance(a, at(desk)) <= distance(b, at(desk)) ? a : b));
+  // The person sits at the desk's front, looking back across it.
+  const { front } = axes(desk.placement.rotation);
+  const angle = angleTo(at(desk), { x: -front.x, y: -front.y }, window);
+  if (angle < 60) return 0.6 + 0.4 * (angle / 60);
+  return angle <= 120 ? 1 : clamp(1 - (angle - 120) / 60);
+}
+
 /** A point in a piece's own frame: across (+ to its left) and along (+ to its front). */
 function local(piece: Piece, p: Vec2) {
   const { front, left } = axes(piece.placement.rotation);
@@ -394,6 +454,14 @@ export function scoreRoom(
   if (armchairs.length > 0) {
     features.armchairs = mean(armchairs.map((c) => armchairPlace(c, standing, ctx)));
   }
+  if (seats.length >= 2) features.conversation = mean(seats.map((s) => talk(s, seats)));
+
+  if (ctx.doors.length > 0) {
+    const beds = standing.filter((p) => p.product.category === 'bed');
+    features.bed_door = mean(beds.map((b) => mean(ctx.doors.map((d) => bedDoor(b, d)))!));
+    const sofas = standing.filter((p) => p.product.category === 'sofa');
+    features.sofa_back = mean(sofas.map((s) => Math.min(...ctx.doors.map((d) => sofaBack(s, d)))));
+  }
 
   if (options.walkway !== false && standing.length > 0) {
     let empty = emptyShare.get(ctx);
@@ -425,6 +493,11 @@ export function scoreRoom(
       standing
         .filter((p) => p.product.category === 'desk')
         .map((desk) => relationScore({ kind: 'near_window', item: desk.ref }, byRef, ctx) ?? 0),
+    );
+    features.desk_light = mean(
+      standing
+        .filter((p) => p.product.category === 'desk')
+        .map((desk) => deskLight(desk, ctx.windows.map((w) => w.center))),
     );
     // Windows kept clear of anything taller than their sill, 40 cm in front of them.
     const windows = ctx.faces.flatMap((f) =>
