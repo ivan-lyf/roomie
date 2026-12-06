@@ -70,7 +70,8 @@ const GeminiResponse = z.object({
     .optional(),
   promptFeedback: z.object({ blockReason: z.string().optional() }).optional(),
 });
-type Content = z.infer<typeof Content>;
+export type GeminiContent = z.infer<typeof Content>;
+type Content = GeminiContent;
 
 /** Gemini's 0–1000 coordinates in image pixels. */
 export function toRawPlan(plan: GeminiPlan, size: ImageSize): RawPlan {
@@ -170,77 +171,97 @@ function limitMessage(model: string, body: ErrorBody | undefined): string {
   );
 }
 
+/** What any Gemini request needs, apart from what it asks. */
+export type GeminiRequestOptions = Pick<GeminiOptions, 'apiKey' | 'fetch' | 'busyRetryMs'>;
+
+const PLAN_CONFIG = {
+  responseMimeType: 'application/json',
+  responseJsonSchema: RESPONSE_SCHEMA,
+  mediaResolution: 'MEDIA_RESOLUTION_HIGH',
+};
+
+/** One request; a busy Gemini (500, 503) is asked again after a pause, twice. */
+async function post(
+  options: GeminiRequestOptions,
+  model: string,
+  contents: Content[],
+  generationConfig: object,
+  signal: AbortSignal,
+) {
+  const send = options.fetch ?? fetch;
+  const pauses = options.busyRetryMs ?? BUSY_RETRY_MS;
+  for (let attempt = 0; ; attempt++) {
+    let res: Response;
+    try {
+      res = await send(`${API}/models/${encodeURIComponent(model)}:generateContent`, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json', 'x-goog-api-key': options.apiKey },
+        body: JSON.stringify({ contents, generationConfig }),
+        signal,
+      });
+    } catch (e) {
+      if (signal.aborted) throw new ReaderError("Gemini didn't answer in time.", 504);
+      throw new ReaderError(`Gemini couldn't be reached: ${(e as Error).message}`, 502);
+    }
+    const busy = res.status === 500 || res.status === 503;
+    if (res.ok || !busy || attempt >= pauses.length) return res;
+    await new Promise((resolve) => setTimeout(resolve, pauses[attempt]));
+    if (signal.aborted) throw new ReaderError("Gemini didn't answer in time.", 504);
+  }
+}
+
+/**
+ * One answer from a Gemini model, its thoughts left out. A model that's busy or out of its quota
+ * throws an unavailable ReaderError, so the next model can be tried; `what` names what was asked
+ * for in the error when nothing comes back.
+ */
+export async function geminiGenerate(
+  options: GeminiRequestOptions,
+  model: string,
+  contents: Content[],
+  generationConfig: object,
+  what: string,
+  signal: AbortSignal,
+) {
+  const res = await post(options, model, contents, generationConfig, signal);
+  if (!res.ok) {
+    const body = (await res.json().catch(() => undefined)) as ErrorBody | undefined;
+    if (res.status === 429) throw new ReaderError(limitMessage(model, body), 429, true);
+    if (res.status === 503 || res.status === 500) {
+      const busy = `${model} is too busy right now; try again in a few minutes.`;
+      throw new ReaderError(busy, 502, true);
+    }
+    throw new ReaderError(`Gemini: ${body?.error?.message ?? `HTTP ${res.status}`}`, 502);
+  }
+  const body = GeminiResponse.parse(await res.json());
+  const candidate = body.candidates[0];
+  if (!candidate?.content) {
+    const reason = body.promptFeedback?.blockReason ?? candidate?.finishReason ?? 'no answer';
+    throw new ReaderError(`Gemini gave no ${what} (${reason}).`, 502);
+  }
+  const text = candidate.content.parts
+    .filter((p) => !p.thought && p.text)
+    .map((p) => p.text)
+    .join('');
+  const usage = body.usageMetadata;
+  return {
+    content: candidate.content,
+    text,
+    finishReason: candidate.finishReason,
+    usage: {
+      inputTokens: usage?.promptTokenCount ?? 0,
+      outputTokens: (usage?.candidatesTokenCount ?? 0) + (usage?.thoughtsTokenCount ?? 0),
+    },
+  };
+}
+
 /**
  * A plan reader on the Gemini API: one request per plan, and one more when the answer is
  * malformed. A model that's busy or out of its quota hands over to the next.
  */
 export function geminiReader(options: GeminiOptions): PlanReader {
-  const send = options.fetch ?? fetch;
   const [primary] = options.models;
   if (!primary) throw new Error('The Gemini reader needs a model.');
-
-  /** One request; a busy Gemini (500, 503) is asked again after a pause, twice. */
-  async function post(model: string, contents: Content[], signal: AbortSignal) {
-    const pauses = options.busyRetryMs ?? BUSY_RETRY_MS;
-    for (let attempt = 0; ; attempt++) {
-      let res: Response;
-      try {
-        res = await send(`${API}/models/${encodeURIComponent(model)}:generateContent`, {
-          method: 'POST',
-          headers: { 'content-type': 'application/json', 'x-goog-api-key': options.apiKey },
-          body: JSON.stringify({
-            contents,
-            generationConfig: {
-              responseMimeType: 'application/json',
-              responseJsonSchema: RESPONSE_SCHEMA,
-              mediaResolution: 'MEDIA_RESOLUTION_HIGH',
-            },
-          }),
-          signal,
-        });
-      } catch (e) {
-        if (signal.aborted) throw new ReaderError("Gemini didn't answer in time.", 504);
-        throw new ReaderError(`Gemini couldn't be reached: ${(e as Error).message}`, 502);
-      }
-      const busy = res.status === 500 || res.status === 503;
-      if (res.ok || !busy || attempt >= pauses.length) return res;
-      await new Promise((resolve) => setTimeout(resolve, pauses[attempt]));
-      if (signal.aborted) throw new ReaderError("Gemini didn't answer in time.", 504);
-    }
-  }
-
-  async function generate(model: string, contents: Content[], signal: AbortSignal) {
-    const res = await post(model, contents, signal);
-    if (!res.ok) {
-      const body = (await res.json().catch(() => undefined)) as ErrorBody | undefined;
-      if (res.status === 429) throw new ReaderError(limitMessage(model, body), 429, true);
-      if (res.status === 503 || res.status === 500) {
-        const busy = `${model} is too busy right now; try again in a few minutes.`;
-        throw new ReaderError(busy, 502, true);
-      }
-      throw new ReaderError(`Gemini: ${body?.error?.message ?? `HTTP ${res.status}`}`, 502);
-    }
-    const body = GeminiResponse.parse(await res.json());
-    const candidate = body.candidates[0];
-    if (!candidate?.content) {
-      const reason = body.promptFeedback?.blockReason ?? candidate?.finishReason ?? 'no answer';
-      throw new ReaderError(`Gemini gave no plan (${reason}).`, 502);
-    }
-    const text = candidate.content.parts
-      .filter((p) => !p.thought && p.text)
-      .map((p) => p.text)
-      .join('');
-    const usage = body.usageMetadata;
-    return {
-      content: candidate.content,
-      text,
-      finishReason: candidate.finishReason,
-      usage: {
-        inputTokens: usage?.promptTokenCount ?? 0,
-        outputTokens: (usage?.candidatesTokenCount ?? 0) + (usage?.thoughtsTokenCount ?? 0),
-      },
-    };
-  }
 
   /** Reads the plan with one model, asking again once if its answer is malformed. */
   async function readWith(model: string, image: PlanImage, signal: AbortSignal) {
@@ -262,7 +283,7 @@ export function geminiReader(options: GeminiOptions): PlanReader {
     let problem = '';
     try {
       for (let attempt = 0; attempt < 2; attempt++) {
-        const answer = await generate(model, contents, signal);
+        const answer = await geminiGenerate(options, model, contents, PLAN_CONFIG, 'plan', signal);
         usage.inputTokens += answer.usage.inputTokens;
         usage.outputTokens += answer.usage.outputTokens;
         try {
