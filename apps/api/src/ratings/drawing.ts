@@ -13,8 +13,9 @@ import type { Placement, Vec2 } from '@roomie/schema';
 import sharp from 'sharp';
 
 // One furnished room from above, for the AI judge to look at (PLAN.md M7b): the floor, walls,
-// doors with their swing, windows, and each item's footprint with its front marked and a short
-// label. Plan space throughout, north up; meters become pixels only in `at`.
+// doors with their swing, windows, and each item's footprint with its front marked and its id,
+// the name the judge's list of pieces gives it. Plan space throughout, north up; meters become
+// pixels only in `at`.
 
 /** Pixels per meter: the same for every room, so sizes compare between drawings. */
 const PX_PER_M = 100;
@@ -41,9 +42,6 @@ const COLORS = {
 
 const escape = (text: string) =>
   text.replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]!);
-
-/** A product's category as a label: "coffee table". */
-const label = (product: ProductFit) => product.category.replaceAll('_', ' ');
 
 /**
  * The room `roomId` from above as SVG, with the placements standing in it. Neighbouring rooms
@@ -152,7 +150,7 @@ export function drawRoom(
     const { w, d } = p.dims;
     if (rug) {
       // A rug has no front, and its middle is usually under a table: its label goes in a corner.
-      labels.push(text(localToPlan({ x: -w / 2 + 0.25, y: d / 2 - 0.15 }, f, f.rotation), 'rug'));
+      labels.push(text(localToPlan({ x: -w / 2 + 0.25, y: d / 2 - 0.15 }, f, f.rotation), f.id));
       continue;
     }
     // The front: the middle half of the front edge, on the outline for a round item too.
@@ -164,7 +162,7 @@ export function drawRoom(
         `stroke="${COLORS.front}" stroke-width="4" stroke-linecap="round"`,
       ),
     );
-    labels.push(text(f, label(p)));
+    labels.push(text(f, f.id));
   }
   // Labels last, over every item, with a light halo to read on any fill.
   parts.push(

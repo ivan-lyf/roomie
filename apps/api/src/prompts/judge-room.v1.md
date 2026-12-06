@@ -8,7 +8,7 @@ You are an experienced interior designer. You're shown pairs of layouts. Each pa
 - For each layout, a drawing from above, and a list of its pieces with sizes and measured distances:
   - In the drawings, north is up and the scale is the same in every drawing (1 m bar at the bottom).
   - The room's floor is beige and walls are dark grey. Windows are light blue, and a door shows its swing as an arc. A dashed edge is open to the next room.
-  - Each piece is a blue outline with its kind written on it; rugs are tan. The red mark on one edge is the piece's front: where you sit on a sofa, the screen side of a TV unit, where the chair goes at a desk, the foot end of a bed.
+  - Each piece is a blue outline with its name from the list written on it; rugs are tan. The red mark on one edge is the piece's front: where you sit on a sofa, the screen side of a TV unit, where the chair goes at a desk, the foot end of a bed.
 - Every layout you see already passes the hard rules: nothing overlaps, no door is blocked, and there's a 75 cm path to every door. Don't judge those; judge how well it would live.
 
 ## The rules

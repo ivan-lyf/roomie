@@ -4,7 +4,13 @@ import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import Anthropic from '@anthropic-ai/sdk';
 import { roomContext } from '@roomie/geometry';
-import type { Floorplan, JudgeVerdict, Placement, Product, RatingWinner } from '@roomie/schema';
+import {
+  type Floorplan,
+  type JudgeVerdict,
+  type Placement,
+  type Product,
+  RatingWinner,
+} from '@roomie/schema';
 import { z } from 'zod';
 import { compass, describeRoom } from '../layouts/describe';
 import { readerError, usageOf } from '../plan-reader/claude';
@@ -33,7 +39,8 @@ export const JUDGE_RULES: ReadonlySet<string> = new Set(
 
 /** Pairs sent in one request: the free tier allows Gemini few requests a day. */
 export const BATCH = 5;
-const MAX_TOKENS = 8000;
+/** Room for five pairs' answers, and the thinking before them. */
+const MAX_TOKENS = 16_000;
 const TIMEOUT_MS = 300_000;
 
 const PairAnswer = z.object({
@@ -63,12 +70,13 @@ export type JudgeCase = {
 };
 
 /** What one answer says of a pair, its sides as they were shown. */
-export type CaseAnswer = {
-  winner: RatingWinner;
-  livable: { a: boolean; b: boolean };
-  broken: { a: string[]; b: string[] };
-  reason: string;
-};
+const CaseAnswer = z.object({
+  winner: RatingWinner,
+  livable: z.object({ a: z.boolean(), b: z.boolean() }),
+  broken: z.object({ a: z.array(z.string()), b: z.array(z.string()) }),
+  reason: z.string(),
+});
+export type CaseAnswer = z.infer<typeof CaseAnswer>;
 
 /** What a request is made of: words, and drawings. */
 export type JudgePart = { text: string } | { png: Buffer };
@@ -189,6 +197,10 @@ export async function judgeBatch(
       const reply = await model.ask([...parts, ...again], signal);
       usage.inputTokens += reply.usage.inputTokens;
       usage.outputTokens += reply.usage.outputTokens;
+      if (reply.text === '') {
+        problem = 'The answer was cut off. Keep each reason to one short sentence.';
+        continue;
+      }
       let json: unknown;
       try {
         json = JSON.parse(reply.text);
@@ -286,7 +298,14 @@ export class JudgeCache {
     const text = await readFile(path.join(this.dir, `${this.key(model, c)}.json`), 'utf8').catch(
       () => undefined,
     );
-    return text === undefined ? undefined : (JSON.parse(text) as CaseAnswer);
+    if (text === undefined) return undefined;
+    // Checked on read like any stored answer: one that isn't usable is asked for again.
+    try {
+      const parsed = CaseAnswer.safeParse(JSON.parse(text));
+      return parsed.success ? parsed.data : undefined;
+    } catch {
+      return undefined;
+    }
   }
 
   async set(model: string, c: JudgeCase, answer: CaseAnswer): Promise<void> {
@@ -304,7 +323,11 @@ export function geminiJudge(
 ): JudgeModel {
   const [primary] = options.models;
   if (!primary) throw new Error('The Gemini judge needs a model.');
-  const config = { responseMimeType: 'application/json', responseJsonSchema: ANSWER_SCHEMA };
+  const config = {
+    responseMimeType: 'application/json',
+    responseJsonSchema: ANSWER_SCHEMA,
+    maxOutputTokens: MAX_TOKENS,
+  };
   return {
     model: primary,
     async ask(parts, signal) {

@@ -1,4 +1,4 @@
-import { mkdtemp, rm } from 'node:fs/promises';
+import { mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { Floorplan, type Placement, Product } from '@roomie/schema';
@@ -121,6 +121,11 @@ describe('judgeBatch', () => {
     const last = fixed.asked[1]!.at(-1)!;
     expect('text' in last && last.text).toMatch(/^Your last answer had problems:\nIt wasn't JSON/);
 
+    const cut = fakeModel('', answer([pick(1, 'b')]));
+    expect((await judgeBatch(cut.model, [pair], products)).answers[0]!.winner).toBe('b');
+    const note = cut.asked[1]!.at(-1)!;
+    expect('text' in note && note.text).toContain('The answer was cut off.');
+
     const unknown = fakeModel(
       answer([pick(1, 'a', { broken_b: ['XX-99'] })]),
       answer([pick(2, 'a')]),
@@ -186,6 +191,9 @@ describe('JudgeCache', () => {
     expect(await cache.get('m', pair)).toEqual(said);
     expect(await cache.get('m', swapped(pair))).toBeUndefined();
     expect(await cache.get('other', pair)).toBeUndefined();
+    // An answer that isn't usable, as from an older run, is asked for again.
+    await writeFile(path.join(dir, `${cache.key('m', pair)}.json`), '{"winner":"a"}');
+    expect(await cache.get('m', pair)).toBeUndefined();
   });
 });
 

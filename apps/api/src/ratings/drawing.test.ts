@@ -40,8 +40,8 @@ describe('drawRoom', () => {
     expect(svg).toMatchSnapshot();
   });
 
-  it('labels the room’s items and leaves out the others', () => {
-    for (const name of ['sofa', 'rug', 'coffee table', 'tv unit', 'armchair', 'floor lamp']) {
+  it('labels the room’s items by their ids and leaves out the others', () => {
+    for (const name of ['sofa', 'rug', 'coffee', 'tv', 'armchair', 'lamp']) {
       expect(svg).toContain(`>${name}</text>`);
     }
     expect(svg).not.toContain('>bed</text>');

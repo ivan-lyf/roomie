@@ -131,7 +131,8 @@ for (let i = 0; i < todo.length && !stopped; i += BATCH) {
     }
     process.stdout.write('.');
   } catch (e) {
-    if (!(e instanceof ReaderError) || !e.unavailable) throw e;
+    // Out of quota, or an answer that wasn't usable twice: the pairs answered so far are saved.
+    if (!(e instanceof ReaderError)) throw e;
     stopped = e.message;
   }
 }
