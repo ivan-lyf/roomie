@@ -157,13 +157,13 @@ function angleTo(from: Vec2, direction: Vec2, p: Vec2): number {
  */
 function bedDoor(bed: Piece, door: Vec2): number {
   const { front } = axes(bed.placement.rotation);
-  const pillow = local(bed, door);
+  const fromMiddle = local(bed, door);
   const head = {
     x: bed.placement.x - front.x * (bed.product.dims.d / 2 - 0.3),
     y: bed.placement.y - front.y * (bed.product.dims.d / 2 - 0.3),
   };
   const seen = within(angleTo(head, front, door), 0, 60, 60);
-  const inLine = pillow.along > 0 && Math.abs(pillow.across) < bed.product.dims.w / 2 + 0.2;
+  const inLine = fromMiddle.along > 0 && Math.abs(fromMiddle.across) < bed.product.dims.w / 2 + 0.2;
   return seen * (inLine ? 0.5 : 1);
 }
 
