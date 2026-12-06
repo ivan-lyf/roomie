@@ -1,4 +1,5 @@
-// pnpm layouts:eval [--model <model>] [--effort <level>] [--prompt v1|v2] [--seeds <n>] [--yes] [homes...]
+// pnpm layouts:eval [--model <model>] [--effort <level>] [--prompt v1|v2] [--seeds <n>] [--yes]
+//                   [homes...]
 //
 // Furnishes each test home (the fixtures, and the eval plans as Opus read them) with fixed
 // inputs, and reports validity, scores, time and cost, with a contact sheet of every home from
