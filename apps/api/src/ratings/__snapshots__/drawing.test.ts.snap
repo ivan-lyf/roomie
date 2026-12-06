@@ -1,0 +1,73 @@
+// Vitest Snapshot v1, https://vitest.dev/guide/snapshot.html
+
+exports[`drawRoom > draws the room and its items from above 1`] = `
+"<svg xmlns="http://www.w3.org/2000/svg" width="554" height="554" viewBox="0 0 554 554" font-family="DejaVu Sans, Arial, sans-serif" font-size="13">
+<rect width="554" height="554" fill="#ffffff"/>
+<clipPath id="plan"><rect width="554" height="520"/></clipPath>
+<g clip-path="url(#plan)">
+<rect width="554" height="520" fill="#ecebe8"/>
+<polygon points="60.0,60.0 494.0,60.0 494.0,460.0 60.0,460.0" fill="#f6efe4"/>
+<line x1="494.0" y1="460.0" x2="60.0" y2="460.0" stroke="#9a8f80" stroke-width="2" stroke-dasharray="8 6"/>
+<polygon points="174.0,630.0 494.0,630.0 494.0,690.0 174.0,690.0" fill="#d8d4cc" stroke="#9a8f80"/>
+<polygon points="104.0,620.0 174.0,620.0 174.0,690.0 104.0,690.0" fill="#d8d4cc" stroke="#9a8f80"/>
+<polygon points="-306.0,40.0 514.0,40.0 514.0,60.0 -306.0,60.0" fill="#444444"/>
+<polygon points="514.0,40.0 514.0,710.0 494.0,710.0 494.0,40.0" fill="#444444"/>
+<polygon points="514.0,710.0 -306.0,710.0 -306.0,690.0 514.0,690.0" fill="#444444"/>
+<polygon points="-306.0,710.0 -306.0,40.0 -286.0,40.0 -286.0,710.0" fill="#444444"/>
+<polygon points="60.0,44.0 60.0,406.0 48.0,406.0 48.0,44.0" fill="#444444"/>
+<polygon points="-302.0,394.0 60.0,394.0 60.0,406.0 -302.0,406.0" fill="#444444"/>
+<polygon points="-90.0,394.0 -90.0,706.0 -102.0,706.0 -102.0,394.0" fill="#444444"/>
+<polygon points="-102.0,514.0 60.0,514.0 60.0,526.0 -102.0,526.0" fill="#444444"/>
+<polygon points="60.0,394.0 60.0,706.0 48.0,706.0 48.0,394.0" fill="#444444"/>
+<polygon points="44.0,710.0 -46.0,710.0 -46.0,690.0 44.0,690.0" fill="#f6efe4"/>
+<line x1="-46.0" y1="700.0" x2="-46.0" y2="610.0" stroke="#7a6a58" stroke-width="3"/>
+<path d="M-46.0,610.0 A90.0,90.0 0 0 1 44.0,700.0" fill="none" stroke="#7a6a58" stroke-width="1.2" stroke-dasharray="4 3"/>
+<polygon points="60.0,300.0 60.0,380.0 48.0,380.0 48.0,300.0" fill="#f6efe4"/>
+<line x1="54.0" y1="380.0" x2="-26.0" y2="380.0" stroke="#7a6a58" stroke-width="3"/>
+<path d="M-26.0,380.0 A80.0,80.0 0 0 1 54.0,300.0" fill="none" stroke="#7a6a58" stroke-width="1.2" stroke-dasharray="4 3"/>
+<polygon points="-90.0,560.0 -90.0,640.0 -102.0,640.0 -102.0,560.0" fill="#f6efe4"/>
+<line x1="-96.0" y1="560.0" x2="-176.0" y2="560.0" stroke="#7a6a58" stroke-width="3"/>
+<path d="M-176.0,560.0 A80.0,80.0 0 0 0 -96.0,640.0" fill="none" stroke="#7a6a58" stroke-width="1.2" stroke-dasharray="4 3"/>
+<polygon points="-56.0,514.0 24.0,514.0 24.0,526.0 -56.0,526.0" fill="#f6efe4"/>
+<line x1="-56.0" y1="520.0" x2="-56.0" y2="600.0" stroke="#7a6a58" stroke-width="3"/>
+<path d="M-56.0,600.0 A80.0,80.0 0 0 0 24.0,520.0" fill="none" stroke="#7a6a58" stroke-width="1.2" stroke-dasharray="4 3"/>
+<polygon points="60.0,525.0 60.0,615.0 48.0,615.0 48.0,525.0" fill="#f6efe4"/>
+<polygon points="-196.0,40.0 -46.0,40.0 -46.0,60.0 -196.0,60.0" fill="#cfe6f5" stroke="#444444" stroke-width="1"/>
+<line x1="-196.0" y1="50.0" x2="-46.0" y2="50.0" stroke="#444444" stroke-width="1"/>
+<polygon points="154.0,40.0 404.0,40.0 404.0,60.0 154.0,60.0" fill="#cfe6f5" stroke="#444444" stroke-width="1"/>
+<line x1="154.0" y1="50.0" x2="404.0" y2="50.0" stroke="#444444" stroke-width="1"/>
+<polygon points="514.0,150.0 514.0,300.0 494.0,300.0 494.0,150.0" fill="#cfe6f5" stroke="#444444" stroke-width="1"/>
+<line x1="504.0" y1="150.0" x2="504.0" y2="300.0" stroke="#444444" stroke-width="1"/>
+<polygon points="-306.0,580.0 -306.0,500.0 -286.0,500.0 -286.0,580.0" fill="#cfe6f5" stroke="#444444" stroke-width="1"/>
+<line x1="-296.0" y1="580.0" x2="-296.0" y2="500.0" stroke="#444444" stroke-width="1"/>
+<polygon points="514.0,500.0 514.0,600.0 494.0,600.0 494.0,500.0" fill="#cfe6f5" stroke="#444444" stroke-width="1"/>
+<line x1="504.0" y1="500.0" x2="504.0" y2="600.0" stroke="#444444" stroke-width="1"/>
+<polygon points="179.0,160.0 379.0,160.0 379.0,300.0 179.0,300.0" fill="#e3d3bb" fill-opacity="0.8" stroke="#2f4a63" stroke-width="1.5"/>
+<polygon points="169.0,60.0 389.0,60.0 389.0,150.0 169.0,150.0" fill="#9db7d0" fill-opacity="0.9" stroke="#2f4a63" stroke-width="1.5"/>
+<line x1="224.0" y1="150.0" x2="334.0" y2="150.0" stroke="#c0392b" stroke-width="4" stroke-linecap="round"/>
+<polygon points="229.0,185.0 329.0,185.0 329.0,235.0 229.0,235.0" fill="#9db7d0" fill-opacity="0.9" stroke="#2f4a63" stroke-width="1.5"/>
+<line x1="254.0" y1="235.0" x2="304.0" y2="235.0" stroke="#c0392b" stroke-width="4" stroke-linecap="round"/>
+<polygon points="354.0,450.0 204.0,450.0 204.0,410.0 354.0,410.0" fill="#9db7d0" fill-opacity="0.9" stroke="#2f4a63" stroke-width="1.5"/>
+<line x1="316.5" y1="410.0" x2="241.5" y2="410.0" stroke="#c0392b" stroke-width="4" stroke-linecap="round"/>
+<polygon points="484.0,190.0 484.0,270.0 404.0,270.0 404.0,190.0" fill="#9db7d0" fill-opacity="0.9" stroke="#2f4a63" stroke-width="1.5"/>
+<line x1="404.0" y1="210.0" x2="404.0" y2="250.0" stroke="#c0392b" stroke-width="4" stroke-linecap="round"/>
+<polygon points="104.0,85.0 103.5,88.9 102.0,92.5 99.6,95.6 96.5,98.0 92.9,99.5 89.0,100.0 85.1,99.5 81.5,98.0 78.4,95.6 76.0,92.5 74.5,88.9 74.0,85.0 74.5,81.1 76.0,77.5 78.4,74.4 81.5,72.0 85.1,70.5 89.0,70.0 92.9,70.5 96.5,72.0 99.6,74.4 102.0,77.5 103.5,81.1" fill="#9db7d0" fill-opacity="0.9" stroke="#2f4a63" stroke-width="1.5"/>
+<line x1="81.5" y1="98.0" x2="96.5" y2="98.0" stroke="#c0392b" stroke-width="4" stroke-linecap="round"/>
+<g fill="#1d2a35" stroke="#ffffff" stroke-width="3" paint-order="stroke" stroke-linejoin="round">
+<text x="204.0" y="285.0" text-anchor="middle" dominant-baseline="middle">rug</text>
+<text x="279.0" y="105.0" text-anchor="middle" dominant-baseline="middle">sofa</text>
+<text x="279.0" y="210.0" text-anchor="middle" dominant-baseline="middle">coffee table</text>
+<text x="279.0" y="430.0" text-anchor="middle" dominant-baseline="middle">tv unit</text>
+<text x="444.0" y="230.0" text-anchor="middle" dominant-baseline="middle">armchair</text>
+<text x="89.0" y="85.0" text-anchor="middle" dominant-baseline="middle">floor lamp</text>
+</g>
+</g>
+<g fill="#1d2a35" stroke="#1d2a35" stroke-width="2">
+<line x1="10" y1="537" x2="110" y2="537" stroke-width="3"/>
+<line x1="10" y1="531" x2="10" y2="543"/>
+<line x1="110" y1="531" x2="110" y2="543"/>
+<text x="118" y="537" stroke="none" dominant-baseline="middle">1 m</text>
+<text x="542" y="537" stroke="none" text-anchor="end" dominant-baseline="middle">N ↑</text>
+</g>
+</svg>"
+`;
