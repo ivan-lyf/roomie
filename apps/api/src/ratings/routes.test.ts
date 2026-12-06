@@ -18,7 +18,7 @@ import catalog from '../../../../fixtures/catalog/products.json';
 import demo from '../../../../fixtures/plans/00-demo-1br/floorplan.json';
 import intentJson from '../../../../fixtures/plans/00-demo-1br/intent.json';
 import { type AppOptions, createApp } from '../app';
-import { floorplans, layouts, products, usage } from '../db/schema';
+import { floorplans, layouts, products, ratings, usage } from '../db/schema';
 import { ReaderError } from '../plan-reader/reader';
 import { generateHome } from '../layouts/generate';
 import type { IntentWriter } from '../layouts/intent';
@@ -146,6 +146,39 @@ describe('the rating routes', () => {
       (await app().request(`/api/admin/ratings/${randomUUID()}/archive`, { method: 'POST' }))
         .status,
     ).toBe(404);
+  });
+
+  it("leave the AI judge's ratings out of the page's pairs and tally", async () => {
+    const pair = (await next())!;
+    await db.insert(ratings).values({
+      layoutA: pair.a.layoutId,
+      layoutB: pair.b.layoutId,
+      roomId: pair.roomId,
+      accountId: null,
+      winner: 'a',
+      source: 'judge',
+      judge: {
+        model: 'gemini-test',
+        promptVersion: 'judge-room.v1',
+        agreed: true,
+        broken: { a: [], b: ['LR-08'] },
+        reasons: ['B', 'B'],
+      },
+    });
+    const summary = RatingSummary.parse(
+      await (await app().request('/api/admin/ratings/summary')).json(),
+    );
+    expect(summary.rated).toBe(0);
+    // The page can't save one as the judge.
+    const res = await rate({
+      ...blank,
+      layoutA: pair.a.layoutId,
+      layoutB: pair.b.layoutId,
+      roomId: pair.roomId,
+      winner: 'a',
+      source: 'judge',
+    } as RatingInput);
+    expect(res.status).toBe(400);
   });
 
   it('refuse ratings that make no sense', async () => {

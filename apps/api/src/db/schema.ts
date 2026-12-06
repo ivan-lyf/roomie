@@ -8,6 +8,7 @@ import type {
   GenerationInputs,
   GenerationRoute,
   ItemNote,
+  JudgeVerdict,
   LayoutStatus,
   LlmRoute,
   Materials,
@@ -174,8 +175,8 @@ export const ratings = pgTable('ratings', {
     .notNull()
     .references(() => layouts.id),
   roomId: text('room_id').notNull(),
-  // A Supabase Auth user, as in `usage`.
-  accountId: uuid('account_id').notNull(),
+  // A Supabase Auth user, as in `usage`; null for an AI judge.
+  accountId: uuid('account_id'),
   winner: text('winner').$type<Rating['winner']>().notNull(),
   livable: boolean('livable'),
   note: text('note'),
@@ -186,6 +187,7 @@ export const ratings = pgTable('ratings', {
   tags: text('tags').array().$type<RoomProblem[]>().notNull().default(emptyTextArray),
   labels: jsonb('labels').$type<NoteReading>(),
   source: text('source').$type<RatingSource>().notNull().default('pair'),
+  judge: jsonb('judge').$type<JudgeVerdict>(),
   seconds: real('seconds'),
   status: text('status').$type<RatingStatus>().notNull().default('active'),
   createdAt: createdAt(),

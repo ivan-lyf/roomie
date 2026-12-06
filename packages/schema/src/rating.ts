@@ -77,9 +77,25 @@ export const NoteReading = z.object({
 });
 export type NoteReading = z.infer<typeof NoteReading>;
 
-/** A pair the rating page picked, or a revision asked for in words against its original. */
-export const RatingSource = z.enum(['pair', 'told']);
+/**
+ * A pair the rating page picked, a revision asked for in words against its original, or a pair
+ * an AI judge rated against the design rules (M7b).
+ */
+export const RatingSource = z.enum(['pair', 'told', 'judge']);
 export type RatingSource = z.infer<typeof RatingSource>;
+
+/** How an AI judge came to a rating: asked twice, the layouts swapped the second time. */
+export const JudgeVerdict = z.object({
+  model: z.string().min(1),
+  promptVersion: z.string().min(1),
+  /** Whether both orders picked the same layout; when they didn't, the rating is `same`. */
+  agreed: z.boolean(),
+  /** The design rules (docs/design-rules.md ids) each layout breaks, from either answer. */
+  broken: z.object({ a: z.array(z.string()), b: z.array(z.string()) }),
+  /** Each answer's reason, in the order asked. */
+  reasons: z.array(z.string()),
+});
+export type JudgeVerdict = z.infer<typeof JudgeVerdict>;
 
 export const Rating = z.object({
   id: z.uuid(),
@@ -89,8 +105,8 @@ export const Rating = z.object({
   layoutB: z.uuid(),
   /** The room compared: rooms are rated one at a time. */
   roomId: z.string().min(1),
-  /** Who rated. */
-  accountId: z.uuid(),
+  /** Who rated; null for an AI judge. */
+  accountId: z.uuid().nullable(),
   winner: RatingWinner,
   /** Whether the rater would live with the winner (with both, when they're the same). */
   livable: z.boolean().nullable(),
@@ -101,6 +117,8 @@ export const Rating = z.object({
   /** The note and item notes read into labels; null until they're read. */
   labels: NoteReading.nullable(),
   source: RatingSource,
+  /** The judge's verdict, for a rating by an AI judge. */
+  judge: JudgeVerdict.nullable().default(null),
   /** From the pair showing to the rating saved. */
   seconds: z.number().nonnegative().nullable(),
   status: RatingStatus,

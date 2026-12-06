@@ -48,6 +48,8 @@ const LEAD = [
   'seconds',
   'tags',
   'label_features',
+  'judge_broken_a',
+  'judge_broken_b',
   'layout_a',
   'layout_b',
   'mode_a',
@@ -98,6 +100,9 @@ export function exportRow({ rating, plan, a, b, products }: Rated): ExportRow {
     seconds: rating.seconds,
     tags: rating.tags.join('|'),
     label_features: (rating.labels?.labels ?? []).map((l) => l.feature ?? 'none').join('|'),
+    // The design rules an AI judge says each side breaks (M7b).
+    judge_broken_a: rating.judge?.broken.a.join('|') ?? null,
+    judge_broken_b: rating.judge?.broken.b.join('|') ?? null,
     layout_a: a.layoutId,
     layout_b: b.layoutId,
     mode_a: a.logged?.mode ?? null,
@@ -137,6 +142,7 @@ export function noteLine({ rating, plan, a, b, products }: Rated): string {
     itemNotes: rating.itemNotes.map((n) => ({ ...n, product: name(n.side, n.placementId) })),
     tags: rating.tags,
     labels: rating.labels,
+    judge: rating.judge,
   });
 }
 

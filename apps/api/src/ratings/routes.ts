@@ -17,7 +17,7 @@ import {
   type Revised,
   ReviseInput,
 } from '@roomie/schema';
-import { eq, inArray } from 'drizzle-orm';
+import { and, eq, inArray, ne } from 'drizzle-orm';
 import { Hono } from 'hono';
 import { z } from 'zod';
 import type { Allowance } from '../allowance';
@@ -30,6 +30,7 @@ import { ReaderError, type ReaderUsage } from '../plan-reader/reader';
 import { recordUsage } from '../usage';
 import { hasNotes, labelProblems, type NoteReader, type NoteRequest } from './notes';
 import { compareTally, pickComparePair, pickPair, type Version } from './pairs';
+import { roomVersions } from './versions';
 import type { RoomReviser } from './revise';
 
 export type RatingOptions = {
@@ -75,49 +76,13 @@ export function ratingRoutes(options: RatingOptions) {
     return app;
   }
 
-  /** Every room of every layout of the test homes, with its score as logged. */
-  async function pool(): Promise<Version[]> {
-    const rows = await db!
-      .select({
-        id: layouts.id,
-        floorplanId: layouts.floorplanId,
-        placements: layouts.placements,
-        breakdown: layouts.scoreBreakdown,
-        status: layouts.status,
-        llmIntent: layouts.llmIntent,
-      })
-      .from(layouts)
-      .innerJoin(floorplans, eq(floorplans.id, layouts.floorplanId))
-      .where(eq(floorplans.source, 'test_set'))
-      // In a set order, so a layout that repeats another always gives way to the same one.
-      .orderBy(layouts.createdAt, layouts.id);
-    return rows.flatMap((row) => {
-      const placements = Placements.parse(row.placements);
-      const logged = LoggedIntent.safeParse(row.llmIntent);
-      const made = {
-        winner: row.status === 'winner',
-        ...(logged.success && logged.data.weights && { weights: logged.data.weights }),
-        ...(logged.success && { run: (logged.data.seeds ?? []).join(',') }),
-      };
-      return [...new Set(placements.map((p) => p.roomId))].flatMap((roomId) => {
-        const scored = roomScoreOf(row.breakdown, roomId);
-        if (!scored) return [];
-        const room = placements.filter((p) => p.roomId === roomId);
-        return [
-          {
-            layoutId: row.id,
-            floorplanId: row.floorplanId,
-            roomId,
-            placements: room,
-            score: scored.score,
-            ...made,
-          },
-        ];
-      });
-    });
-  }
-
-  const active = () => db!.select().from(ratings).where(eq(ratings.status, 'active'));
+  const pool = () => roomVersions(db!);
+  /** The ratings made on this page: the judge's (M7b) are fitted apart. */
+  const active = () =>
+    db!
+      .select()
+      .from(ratings)
+      .where(and(eq(ratings.status, 'active'), ne(ratings.source, 'judge')));
 
   /** The blind check of other weights, by name, when the page asks for it (M7). */
   const compareOf = (c: { req: { query: (name: string) => string | undefined } }) =>
@@ -148,6 +113,9 @@ export function ratingRoutes(options: RatingOptions) {
     const input = parsed.data;
     if (input.layoutA === input.layoutB) {
       return c.json({ error: 'Rate two different layouts.' }, 400);
+    }
+    if (input.source === 'judge') {
+      return c.json({ error: "The judge's ratings come from `pnpm ratings:judge`." }, 400);
     }
     const rows = await db!
       .select({

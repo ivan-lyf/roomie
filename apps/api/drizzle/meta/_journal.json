@@ -85,6 +85,13 @@
       "when": 1794071923357,
       "tag": "0011_generations",
       "breakpoints": true
+    },
+    {
+      "idx": 12,
+      "version": "7",
+      "when": 1796584113031,
+      "tag": "0012_ratings_by_judge",
+      "breakpoints": true
     }
   ]
 }
