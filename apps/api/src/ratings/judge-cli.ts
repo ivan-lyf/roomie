@@ -1,14 +1,16 @@
-// pnpm ratings:judge [--pairs <n>] [--model gemini|haiku] [--yes]
+// pnpm ratings:judge [--pairs <n>] [--model gemini|haiku] [--seed <n>] [--yes]
 //
 // The AI judge (PLAN.md M7b): picks pairs of the test homes' layouts as the rating page does,
 // has a model judge each one twice against the design rules, the layouts swapped the second
 // time, and saves a rating with source `judge` for each. Gemini's free tier by default: it
 // allows a model a few requests a day, so pairs go five to a request, every answer is cached
 // under data/ml/judge, and a run that runs out saves what it has. Haiku is paid: it stops at an
-// estimate until --yes.
+// estimate until --yes. Pairs are drawn from a fixed seed, so a run that stopped early asks
+// for the same pairs when run again and finds the answers it got in the cache.
 
 import { readFile } from 'node:fs/promises';
 import path from 'node:path';
+import { seeded } from '@roomie/geometry';
 import { Floorplan, Product } from '@roomie/schema';
 import { and, eq, inArray } from 'drizzle-orm';
 import { DEFAULT_LAYOUT_MODEL, loadConfig } from '../config';
@@ -39,6 +41,7 @@ const option = (name: string) => {
 };
 const wanted = Number(option('--pairs') ?? 40);
 const which = option('--model') ?? 'gemini';
+const random = seeded(Number(option('--seed') ?? 1));
 
 const model = (() => {
   if (which === 'gemini') {
@@ -68,10 +71,14 @@ const judged: RatedPair[] = await db
   .where(and(eq(ratings.status, 'active'), eq(ratings.source, 'judge')));
 const pairs: Pair[] = [];
 while (pairs.length < wanted) {
-  const pair = pickPair(versions, [
-    ...judged,
-    ...pairs.map((p) => ({ layoutA: p.a.layoutId, layoutB: p.b.layoutId, roomId: p.roomId })),
-  ]);
+  const pair = pickPair(
+    versions,
+    [
+      ...judged,
+      ...pairs.map((p) => ({ layoutA: p.a.layoutId, layoutB: p.b.layoutId, roomId: p.roomId })),
+    ],
+    random,
+  );
   if (!pair) break;
   pairs.push(pair);
 }
