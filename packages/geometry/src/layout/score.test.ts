@@ -228,6 +228,32 @@ describe('scoreRoom', () => {
     expect(door({ ...bed, placement: { x: 2.9, y: 3.3, rotation: -Q } })).toBeLessThan(0.1);
   });
 
+  it('wants nightstands at the head of the bed, whatever the intent said', () => {
+    const stands = (...s: Piece[]) =>
+      scoreRoom(bedroom, [bed, ...s], { walkway: false }).breakdown.nightstands!;
+    const at = (x: number, y: number, rotation = 0) => ({
+      ...nsLeft,
+      placement: { x, y, rotation },
+    });
+    // The demo's: 7.5 cm either side of the bed, backs in line with its head.
+    expect(stands(nsLeft, nsRight)).toBeCloseTo(1);
+    // 37.5 cm out from the bed's side.
+    expect(stands(at(3.7, 0.8))).toBeCloseTo(1 - 0.275 / 0.4);
+    // Beside the bed, but down by its foot.
+    expect(stands(at(3.4, 2.5))).toBe(0);
+    // In place, but turned to face the bed.
+    expect(stands(at(3.4, 0.8, -Q))).toBe(0);
+    // One right, one stranded across the room: the mean of the two.
+    expect(stands(nsRight, at(0.9, 3.2))).toBeCloseTo(0.5);
+    // No relation asked for it: the feature applies anyway, and not without a nightstand or bed.
+    expect(scoreRoom(bedroom, [bed], { walkway: false }).breakdown).not.toHaveProperty(
+      'nightstands',
+    );
+    expect(scoreRoom(bedroom, [nsLeft], { walkway: false }).breakdown).not.toHaveProperty(
+      'nightstands',
+    );
+  });
+
   it('marks a sofa down that shows its back to the door', () => {
     const back = (s: Piece) => scoreRoom(living, [s], { walkway: false }).breakdown.sofa_back!;
     // Against the west wall, beside the door.

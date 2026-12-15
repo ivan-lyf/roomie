@@ -21,8 +21,8 @@ import { ReaderError, type ReaderUsage, spent } from '../plan-reader/reader';
 
 /** The prompt that reads notes, versioned: every reading records which one it used. */
 export const RATING_NOTE_PROMPT = {
-  version: 'rating-note.v2',
-  text: readFileSync(new URL('../prompts/rating-note.v2.md', import.meta.url), 'utf8'),
+  version: 'rating-note.v3',
+  text: readFileSync(new URL('../prompts/rating-note.v3.md', import.meta.url), 'utf8'),
 };
 
 /** Labels run short; a note is a sentence or two. */

@@ -191,6 +191,33 @@ function deskLight(desk: Piece, windows: readonly Vec2[]): number {
   return angle <= 120 ? 1 : clamp(1 - (angle - 120) / 60);
 }
 
+/**
+ * How far a nightstand may stand from the bed's side, in meters (BR-04 says 0–5 cm; the rest
+ * is room for snapping).
+ */
+export const NIGHTSTAND_GAP = { from: -0.02, to: 0.1 };
+
+/**
+ * How well a nightstand sits at a bed's head (BR-04): beside it, its back in line with the
+ * bed's head, facing the way the bed does. Whatever the intent said, unlike `beside`. Heights
+ * aren't scored: the catalog doesn't give a bed's mattress height.
+ */
+function nightstandPlace(stand: Piece, bed: Piece): number {
+  const { across, along } = local(bed, at(stand));
+  const { front, left } = axes(bed.placement.rotation);
+  const gap =
+    Math.abs(across) - bed.product.dims.w / 2 - reach(stand.product, stand.placement.rotation, left);
+  const back = along - reach(stand.product, stand.placement.rotation, front);
+  const head = -bed.product.dims.d / 2;
+  const turned = axes(stand.placement.rotation).front;
+  const degrees = (Math.acos(Math.max(-1, Math.min(1, dot(front, turned)))) * 180) / Math.PI;
+  return (
+    within(gap, NIGHTSTAND_GAP.from, NIGHTSTAND_GAP.to, 0.4) *
+    within(back, head - 0.05, head + 0.1, 0.5) *
+    within(degrees, 0, 15, 60)
+  );
+}
+
 /** A point in a piece's own frame: across (+ to its left) and along (+ to its front). */
 function local(piece: Piece, p: Vec2) {
   const { front, left } = axes(piece.placement.rotation);
@@ -458,8 +485,16 @@ export function scoreRoom(
   }
   if (seats.length >= 2) features.conversation = mean(seats.map((s) => talk(s, seats)));
 
+  const beds = standing.filter((p) => p.product.category === 'bed');
+  if (beds.length > 0) {
+    features.nightstands = mean(
+      standing
+        .filter((p) => p.product.category === 'nightstand')
+        .map((s) => Math.max(...beds.map((b) => nightstandPlace(s, b)))),
+    );
+  }
+
   if (ctx.doors.length > 0) {
-    const beds = standing.filter((p) => p.product.category === 'bed');
     features.bed_door = mean(beds.map((b) => mean(ctx.doors.map((d) => bedDoor(b, d)))!));
     const sofas = standing.filter((p) => p.product.category === 'sofa');
     features.sofa_back = mean(sofas.map((s) => Math.min(...ctx.doors.map((d) => sofaBack(s, d)))));

@@ -27,6 +27,7 @@ export const FEATURES: Record<string, string> = {
   bed_door: 'Bed sees the door, not in line with it',
   sofa_back: "Sofa's back not to the door",
   desk_light: 'Daylight from the side of the desk',
+  nightstands: "Nightstands at the bed's head",
 };
 
 /** The room-wide problems, as the toggles say them. */

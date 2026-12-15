@@ -50,7 +50,8 @@ class FitWeights(unittest.TestCase):
         tv, spread = FEATS.index("tv_view"), FEATS.index("spread")
         true_w[tv] *= 4
         true_w[spread] = 0.05
-        df = made_up(true_w)
+        # Enough pairs that the fit sees every feature's part, however many the scorer has.
+        df = made_up(true_w, pairs=800)
         fa, fb, y = fw.matrices(df, FEATS)
         w, _ = fw.fit(fa, fb, y, W0)
         w = fw.scaled(w, W0)
