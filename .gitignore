@@ -26,6 +26,10 @@ __pycache__/
 .pytest_cache/
 .ruff_cache/
 
+# AI assistant files: local only
+CLAUDE.md
+.claude/
+
 # Editors / OS
 .vscode/
 .idea/

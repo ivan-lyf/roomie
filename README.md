@@ -86,7 +86,6 @@ Scraped data and models stay in `data/`, which is gitignored.
 ## Project docs
 
 - [PLAN.md](PLAN.md): goals, scope, milestones and risks
-- [CLAUDE.md](CLAUDE.md): coding conventions (units, coordinates, git rules)
 
 ## Note
 
