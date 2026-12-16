@@ -1,12 +1,13 @@
 import { isTraced } from '@roomie/geometry';
 import type { Floorplan, RefusalCode } from '@roomie/schema';
 import { useCallback, useEffect, useState } from 'react';
-import { ApiError, readFloorplan } from './api';
+import { ApiError, fetchFloorplan, readFloorplan } from './api';
 import { signOut, supabase } from './auth';
 import { DEMO_ID } from './plans';
 import { useAccount } from './stores/account';
 import { useEditor } from './stores/editor';
 import { useFloorplan } from './stores/floorplan';
+import { readWhenFree } from './waiting';
 
 export type ReadState =
   | { state: 'idle' }
@@ -40,7 +41,12 @@ export function usePlanReader(id: string, plan: Floorplan | undefined) {
       if (signedOut) return setRead({ state: 'signIn', replace });
       setRead({ state: 'reading', replace });
       try {
-        const result = await readFloorplan(id, replace);
+        // A reading already under way (started before a reload, or in another tab) is waited
+        // for, not reported as a failure.
+        const result = await readWhenFree(useFloorplan.getState().plan?.reading ?? null, {
+          read: () => readFloorplan(id, replace),
+          fetch: () => fetchFloorplan(id),
+        });
         const store = useFloorplan.getState();
         // A reading takes minutes: if another plan is open by now, this one is saved and done.
         if (store.plan?.id !== result.id) return;

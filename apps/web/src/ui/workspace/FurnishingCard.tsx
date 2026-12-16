@@ -1,4 +1,4 @@
-import type { Floorplan, GenerationInputs } from '@roomie/schema';
+import type { Floorplan, GenerationInputs, GenerationJob } from '@roomie/schema';
 import { Check, Circle, Loader2, TriangleAlert, X } from 'lucide-react';
 import { useState } from 'react';
 import { startFurnishing } from '../../api';
@@ -17,8 +17,18 @@ export function FurnishingCard({ plan }: { plan: Floorplan }) {
   const furnishing = useFurnish((s) => (s.furnishing?.roomId === undefined ? s.furnishing : undefined));
   const openSignIn = useSignIn((s) => s.open);
   const [closed, setClosed] = useState<string>();
-  const job = furnishing?.job;
-  const key = job?.generationId ?? furnishing?.error;
+  // Before the server answers with its id (the plan is saved first), the card is already up,
+  // every room waiting: the click is seen to have done something at once.
+  const starting = furnishing && !furnishing.job && furnishing.error === undefined;
+  const job: Pick<GenerationJob, 'status' | 'rooms'> | undefined =
+    furnishing?.job ??
+    (starting && furnishing.inputs
+      ? {
+          status: 'running',
+          rooms: furnishing.inputs.roomIds.map((roomId) => ({ roomId, status: 'waiting' as const })),
+        }
+      : undefined);
+  const key = furnishing?.job?.generationId ?? furnishing?.error ?? (starting ? 'starting' : undefined);
   if (!furnishing || key === undefined || closed === key) return null;
 
   const name = (roomId: string) => plan.rooms.find((r) => r.id === roomId)?.name ?? 'room';
@@ -83,6 +93,7 @@ export function FurnishingCard({ plan }: { plan: Floorplan }) {
             : 'Your home is furnished.'}
       </p>
       {running && <p className="m-0 font-mono text-sm text-ink-muted">Usually under 3 minutes</p>}
+      {running && <PausedNote />}
       <ul className="m-0 flex list-none flex-col gap-1.5 p-0">
         {job.rooms.map((r) => (
           <li key={r.roomId} className="flex items-center gap-2">
@@ -161,5 +172,15 @@ function Card({ children, onClose }: { children: React.ReactNode; onClose?: (() 
       )}
       {children}
     </section>
+  );
+}
+
+/** Why pieces can't be moved, undone or swapped meanwhile: said, not only greyed out. */
+export function PausedNote() {
+  return (
+    <p className="m-0 text-sm text-ink-muted">
+      Look around while you wait. Moving and changing pieces opens up when it&apos;s done, and
+      it&apos;s safe to leave this page.
+    </p>
   );
 }

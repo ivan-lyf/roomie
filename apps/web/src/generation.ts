@@ -1,6 +1,6 @@
 import type { GenerationInputs, GenerationJob } from '@roomie/schema';
 import { useEffect } from 'react';
-import { ApiError, fetchGeneration } from './api';
+import { ApiError, fetchGeneration, fetchRunningGeneration } from './api';
 import { saveNow } from './autosave';
 import { useAccount } from './stores/account';
 import { useFloorplan } from './stores/floorplan';
@@ -94,4 +94,26 @@ export function useFurnishingProgress() {
       ctrl.abort();
     };
   }, [job, roomId, inputs]);
+}
+
+/**
+ * Picks up a furnishing of this home already under way when the page opens (after a reload, or
+ * from another tab), so it's followed and its result put in, rather than the home shown as if
+ * nothing were happening. Nothing to do when this page started one itself.
+ */
+export function useResumeFurnishing(floorplanId: string, enabled: boolean) {
+  useEffect(() => {
+    if (!enabled) return;
+    const ctrl = new AbortController();
+    fetchRunningGeneration(floorplanId, ctrl.signal)
+      .then((job) => {
+        const { furnishing, setBusy, setFurnishing } = useFurnish.getState();
+        if (!job || furnishing) return;
+        setBusy(true);
+        setFurnishing({ roomId: job.roomId, job });
+      })
+      // Not knowing leaves the home as it is; starting another is refused as busy, and says so.
+      .catch(() => {});
+    return () => ctrl.abort();
+  }, [floorplanId, enabled]);
 }

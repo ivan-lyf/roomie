@@ -5,6 +5,7 @@ import { Link } from 'wouter';
 import { ROOM_ICONS } from '../../copy';
 import { formatDollars } from '../../format';
 import { furnitureTotals, problemsByRoom, useLayoutProblems } from '../../furnishing';
+import { useFurnish } from '../../stores/furnish';
 import { useProducts } from '../../stores/products';
 import { Price } from '../kit';
 
@@ -22,6 +23,12 @@ export function RoomRail({ id, plan, roomId, onRoom }: Props) {
   const products = useProducts((s) => s.byArticle);
   const { home, byRoom } = furnitureTotals(plan.furniture, products);
   const problems = problemsByRoom(useLayoutProblems(plan).all, plan.furniture);
+  // The rooms a furnishing under way is working on: they say so, rather than offering another.
+  const busy = useFurnish((s) => s.busy);
+  const furnishing = useFurnish((s) => s.furnishing);
+  const working = new Set(
+    busy ? (furnishing?.job?.rooms.map((r) => r.roomId) ?? furnishing?.inputs?.roomIds ?? []) : [],
+  );
   const row = (on: boolean) =>
     clsx(
       'flex w-full items-start gap-3 border-l-4 px-4 py-3 text-left',
@@ -61,7 +68,11 @@ export function RoomRail({ id, plan, roomId, onRoom }: Props) {
                   </span>
                 ) : (
                   <span className="text-sm text-ink-muted">
-                    {furnishable && room.furnishable ? 'Not furnished yet' : 'Not furnished'}
+                    {working.has(room.id)
+                      ? 'Furnishing…'
+                      : furnishable && room.furnishable
+                        ? 'Not furnished yet'
+                        : 'Not furnished'}
                   </span>
                 )}
                 {wrong > 0 && (
@@ -71,7 +82,7 @@ export function RoomRail({ id, plan, roomId, onRoom }: Props) {
                 )}
               </span>
             </button>
-            {!totals && furnishable && room.furnishable && (
+            {!totals && !busy && furnishable && room.furnishable && (
               <Link href={`/plans/${id}/preferences`} className="text-sm text-accent-ink underline">
                 Furnish
               </Link>

@@ -9,6 +9,7 @@ import { runFurnishing } from '../../generation';
 import { STYLE_CARDS } from '../../preferences';
 import { useAccount } from '../../stores/account';
 import { useFurnish } from '../../stores/furnish';
+import { PausedNote } from './FurnishingCard';
 import { useIntents } from '../../stores/intents';
 import { useProducts } from '../../stores/products';
 import { useSignIn } from '../account/signIn';
@@ -150,8 +151,11 @@ export function TryAnother({ plan, room }: Props) {
       )}
 
       <div aria-live="polite" className="flex flex-col gap-1 text-sm">
-        {job?.status === 'running' && (
-          <p className="m-0 text-ink-muted">Working on the {room.name}…</p>
+        {(job?.status === 'running' || (furnishing && !job && !furnishing.error)) && (
+          <>
+            <p className="m-0 text-ink-muted">Working on the {room.name}…</p>
+            <PausedNote />
+          </>
         )}
         {status?.reasons?.map((reason, i) => (
           <p key={i} className="m-0 text-ink-muted">

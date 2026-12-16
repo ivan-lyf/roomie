@@ -190,6 +190,16 @@ export async function startRoomAgain(id: string, roomId: string, again: RoomAgai
   return z.object({ generationId: z.uuid() }).parse(await res.json()).generationId;
 }
 
+/** The furnishing under way for a home, if any: a page opened while it runs follows it. */
+export async function fetchRunningGeneration(
+  floorplanId: string,
+  signal?: AbortSignal,
+): Promise<GenerationJob | null> {
+  const res = await fetch(`/api/floorplans/${encodeURIComponent(floorplanId)}/generation`, { signal });
+  if (!res.ok) throw await failure(res, 'GET /api/floorplans/:id/generation');
+  return z.object({ job: GenerationJob.nullable() }).parse(await res.json()).job;
+}
+
 /** How a furnishing is going, and what came of it. */
 export async function fetchGeneration(id: string, signal?: AbortSignal): Promise<GenerationJob> {
   const res = await fetch(`/api/generations/${encodeURIComponent(id)}`, { signal });

@@ -13,6 +13,7 @@ import { useProducts } from '../../stores/products';
 import { useWorkspace } from '../../stores/workspace';
 import { Button, Caption, Dimension, Notice, Price, useToast } from '../kit';
 import { LookControls } from '../LookControls';
+import { PausedNote } from './FurnishingCard';
 import { TryAnother } from './TryAnother';
 import { whyHere } from './whyHere';
 
@@ -249,6 +250,7 @@ function ItemCard({
           <Trash2 size={16} aria-hidden /> Remove
         </Button>
       </div>
+      {busy && <PausedNote />}
 
       {problems.map((p, i) => (
         <Notice key={i} tone="danger">

@@ -6,7 +6,7 @@ import { useAutosave } from '../autosave';
 import { familyName } from '../catalog';
 import { isImperial } from '../format';
 import { nudgeItem, removeItem, rotateItem } from '../furnishing';
-import { useFurnishingProgress } from '../generation';
+import { useFurnishingProgress, useResumeFurnishing } from '../generation';
 import { DEMO_ID, usePlan } from '../plans';
 import { HomeScene } from '../scene/home/HomeScene';
 import { redo, undo, useFloorplan } from '../stores/floorplan';
@@ -125,6 +125,8 @@ export function HomePage({ id }: { id: string }) {
   }, []);
 
   useFurnishingProgress();
+  // The demo lives in this browser only: nothing furnishes it on the server.
+  useResumeFurnishing(id, id !== DEMO_ID);
   // Picking, placing and the view start afresh on each home.
   useEffect(
     () => () => {
