@@ -308,6 +308,21 @@ describe('POST /api/floorplans/:id/rooms/:roomId/layouts', () => {
     expect((await finished(served, first)).status).toBe('done');
   });
 
+  it('answers the furnishing under way for a home, so a reloaded page can follow it', async () => {
+    const plan = await savedDemo();
+    const served = app(writer);
+    const none = await served.request(`/api/floorplans/${plan.id}/generation`);
+    expect(await none.json()).toEqual({ job: null });
+    const res = await post(served, `/api/floorplans/${plan.id}/layouts`, inputs);
+    const { generationId } = (await res.json()) as { generationId: string };
+    const running = await app(writer).request(`/api/floorplans/${plan.id}/generation`);
+    expect(await running.json()).toMatchObject({ job: { generationId, status: 'running' } });
+    await finished(served, new Response(JSON.stringify({ generationId })));
+    const after = await served.request(`/api/floorplans/${plan.id}/generation`);
+    expect(await after.json()).toEqual({ job: null });
+    expect((await served.request(`/api/floorplans/${randomUUID()}/generation`)).status).toBe(404);
+  });
+
   it('lets go of a home whose furnishing died with its server', async () => {
     const plan = await savedDemo();
     await db.insert(generations).values({

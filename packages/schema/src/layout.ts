@@ -108,6 +108,8 @@ export type RoomProgress = z.infer<typeof RoomProgress>;
 export const GenerationJob = z.object({
   generationId: z.uuid(),
   floorplanId: z.uuid(),
+  /** The room furnished again; none for the whole home. */
+  roomId: z.string().optional(),
   status: z.enum(['running', 'done', 'failed']),
   rooms: z.array(RoomProgress),
   /** Why it failed, in words. */

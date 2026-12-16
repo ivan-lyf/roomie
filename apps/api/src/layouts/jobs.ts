@@ -5,7 +5,7 @@ import {
   type Placement,
   type RoomProgress,
 } from '@roomie/schema';
-import { and, eq, gt } from 'drizzle-orm';
+import { and, desc, eq, gt } from 'drizzle-orm';
 import { z } from 'zod';
 import type { Db } from '../db/client';
 import { generations } from '../db/schema';
@@ -90,9 +90,38 @@ export async function readJob(
       .where(and(eq(generations.id, id), eq(generations.status, 'running')));
     job = { ...job, status: 'failed', error: TOO_LONG };
   }
+  return asJob(job);
+}
+
+/**
+ * The furnishing under way for a home, if one is alive: so a page opened, or reloaded, while it
+ * runs follows it rather than showing the home as if nothing were happening.
+ */
+export async function runningJob(
+  db: Db,
+  floorplanId: string,
+  now = new Date(),
+): Promise<GenerationJob | undefined> {
+  const [row] = await db
+    .select()
+    .from(generations)
+    .where(
+      and(
+        eq(generations.floorplanId, floorplanId),
+        eq(generations.status, 'running'),
+        gt(generations.updatedAt, new Date(now.getTime() - STALE_MS)),
+      ),
+    )
+    .orderBy(desc(generations.createdAt))
+    .limit(1);
+  return row ? asJob(Generation.parse(row)) : undefined;
+}
+
+function asJob(job: Generation): GenerationJob {
   return GenerationJob.parse({
     generationId: job.id,
     floorplanId: job.floorplanId,
+    ...(job.roomId !== null && { roomId: job.roomId }),
     status: job.status,
     rooms: job.rooms,
     ...(job.error !== null && { error: job.error }),

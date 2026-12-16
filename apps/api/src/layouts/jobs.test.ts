@@ -4,7 +4,7 @@ import { beforeEach, describe, expect, it } from 'vitest';
 import demo from '../../../../fixtures/plans/00-demo-1br/floorplan.json';
 import { floorplans } from '../db/schema';
 import { testDb } from '../test/db';
-import { createJob, fail, finish, progress, readJob, runningFor, STALE_MS } from './jobs';
+import { createJob, fail, finish, progress, readJob, runningFor, runningJob, STALE_MS } from './jobs';
 
 let db: Awaited<ReturnType<typeof testDb>>;
 let floorplanId: string;
@@ -77,6 +77,16 @@ describe('furnishing jobs', () => {
     expect(await readJob(db, id, later)).toMatchObject({ status: 'failed', error: /too long/ });
     // Marked failed for good, not only as read then.
     expect(await readJob(db, id)).toMatchObject({ status: 'failed' });
+  });
+
+  it("answer a home's running furnishing, the room it redoes, and none once it's over or dead", async () => {
+    expect(await runningJob(db, floorplanId)).toBeUndefined();
+    const id = randomUUID();
+    await createJob(db, { id, floorplanId, accountId, route: 'new_pieces', roomId: 'r1', roomIds: ['r1'] });
+    expect(await runningJob(db, floorplanId)).toMatchObject({ generationId: id, roomId: 'r1', status: 'running' });
+    expect(await runningJob(db, floorplanId, new Date(Date.now() + STALE_MS + 1000))).toBeUndefined();
+    await fail(db, id, 'No.');
+    expect(await runningJob(db, floorplanId)).toBeUndefined();
   });
 
   it("hold no account for a rearrange, and know nothing of ids they don't have", async () => {

@@ -20,7 +20,7 @@ import { recordUsage } from '../usage';
 import { furnishingOf } from './furnishing';
 import { type Generation, generateHome, rearrangeRoom, type RoomStatus } from './generate';
 import type { IntentWriter } from './intent';
-import { createJob, fail, finish, progress, readJob, runningFor } from './jobs';
+import { createJob, fail, finish, progress, readJob, runningFor, runningJob } from './jobs';
 import { logGeneration } from './log';
 
 export type LayoutOptions = {
@@ -62,7 +62,8 @@ type Billing = {
  * (M8); the layouts are kept for good.
  * POST /floorplans/:id/rooms/:roomId/layouts furnishes one room again, the rest of the home kept
  * as it stands, and GET /floorplans/:id/furnishing says what each room was last furnished from
- * (M5).
+ * (M5). GET /floorplans/:id/generation answers the furnishing under way for the home, if any, so
+ * a page opened while it runs can follow it.
  */
 export function layoutRoutes({ db, writer, seeds, auth, allowance, background }: LayoutOptions) {
   const app = new Hono();
@@ -276,6 +277,14 @@ export function layoutRoutes({ db, writer, seeds, auth, allowance, background }:
     if (plan instanceof Response) return plan;
     const winners = await winnersOf(db, plan.id);
     return c.json(furnishingOf(new Set(plan.rooms.map((r) => r.id)), winners));
+  });
+
+  /** The furnishing under way for the home, if any: `{ job: null }` when there's none. */
+  app.get('/floorplans/:id/generation', async (c) => {
+    if (!db) return c.json({ error: 'DATABASE_URL is not set' }, 503);
+    const plan = await planOf(c, db);
+    if (plan instanceof Response) return plan;
+    return c.json({ job: (await runningJob(db, plan.id)) ?? null });
   });
 
   app.get('/generations/:id', async (c) => {
