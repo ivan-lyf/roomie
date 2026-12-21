@@ -115,4 +115,36 @@ describe('Allowance', () => {
       status: 429,
     });
   });
+
+  it("stops reading plans at the day's limit, free or not, but not furnishing", async () => {
+    const db = await testDb();
+    const read = (at: string, more: Partial<typeof usage.$inferInsert> = {}) => ({
+      ...spend(me.id, null, at),
+      route: 'read_plan' as const,
+      model: 'gemini-3.8-flash',
+      ...more,
+    });
+    await db.insert(usage).values([
+      read('2026-10-29T18:00:00Z'),
+      // None of these count: from the cache, failed, yesterday's, someone else's.
+      read('2026-10-29T18:10:00Z', { cached: true }),
+      read('2026-10-29T18:20:00Z', { status: 'failed' }),
+      read('2026-10-29T06:00:00Z'),
+      read('2026-10-29T18:30:00Z', { accountId: other.id }),
+    ]);
+    const a = new Allowance(db, { dailyUsd: 1, dailyPlans: 2, timeZone: vancouver }, () => now);
+    expect(await a.take(me, 'read_plan', 'gemini-3.8-flash')).toBeUndefined();
+    a.release(me);
+    await db.insert(usage).values(read('2026-10-29T19:00:00Z'));
+    expect(await a.take(me, 'read_plan', 'gemini-3.8-flash')).toEqual({
+      status: 429,
+      refusal: {
+        error: "You've had today's 2 plans read. You can have more read after midnight.",
+        code: 'plan_limit_reached',
+        resetsAt: new Date('2026-10-30T07:00:00Z'),
+      },
+    });
+    // The refusal didn't hold the account, and furnishing goes on.
+    expect(await a.take(me, 'furnish_home', 'gemini-3.8-flash')).toBeUndefined();
+  });
 });

@@ -44,7 +44,7 @@ export type LayoutOptions = {
 type Run = (hooks: {
   onProgress: (rooms: RoomStatus[]) => void;
   onIntent: (intent: unknown) => void;
-  onUsage: (usage: ReaderUsage) => void;
+  onUsage: (usage: ReaderUsage, model: string) => void;
 }) => Promise<Generation>;
 
 /** Who a generation's LLM calls are logged against and held for, and as what. */
@@ -155,7 +155,7 @@ export function layoutRoutes({ db, writer, seeds, auth, allowance, background }:
   app.post('/floorplans/:id/layouts', async (c) => {
     if (!db) return c.json({ error: 'DATABASE_URL is not set' }, 503);
     if (!writer) {
-      return c.json({ error: 'No CLAUDE_API_KEY is set, so homes are furnished by hand.' }, 503);
+      return c.json({ error: 'No GEMINI_API_KEY or CLAUDE_API_KEY is set, so homes are furnished by hand.' }, 503);
     }
     const account = await accountOf(c, auth);
     if (account instanceof Response) return account;
@@ -334,6 +334,9 @@ async function furnish(
   };
   let intent: unknown;
   const used = { inputTokens: 0, outputTokens: 0 };
+  // The model that answered last: the backup, once it has had to step in. Everything is priced as
+  // that one's, so a home Gemini planned and Claude repaired counts a little high, never low.
+  let model = billing?.model ?? null;
   const add = (usage: ReaderUsage | undefined) => {
     used.inputTokens += usage?.inputTokens ?? 0;
     used.outputTokens += usage?.outputTokens ?? 0;
@@ -342,7 +345,10 @@ async function furnish(
     const home = await run({
       onIntent: (i) => (intent = i),
       onProgress: report,
-      onUsage: add,
+      onUsage: (usage, m) => {
+        add(usage);
+        model = m;
+      },
     });
     const winner = await logGeneration(db, plan.id, generationId, inputs, home);
     await db
@@ -363,7 +369,10 @@ async function furnish(
       (err: unknown) => console.error(`Saving the failure of ${generationId} failed:`, err),
     );
     // An LLM call that failed still cost what it used.
-    if (e instanceof ReaderError) add(e.usage);
+    if (e instanceof ReaderError) {
+      add(e.usage);
+      model = e.model ?? model;
+    }
     // Enough to reproduce it offline without paying for the intent again.
     console.error(
       `Furnishing ${generationId} of ${plan.id} failed:`,
@@ -373,7 +382,7 @@ async function furnish(
   } finally {
     if (billing) {
       billing.allowance?.release(billing.account);
-      const spent = { model: billing.model, usage: used, failed };
+      const spent = { model, usage: used, failed };
       await recordUsage(db, billing.account, billing.route, plan.id, spent).catch((e: unknown) =>
         console.error(`Logging the usage of ${generationId} failed:`, e),
       );

@@ -6,6 +6,7 @@ import { z } from 'zod';
 import { Allowance, type AllowanceConfig } from './allowance';
 import { type Auth, isAdmin, requireAccount } from './auth';
 import { modelPath } from './catalog/store';
+import { DEFAULT_DAILY_PLANS } from './config';
 import type { Db } from './db/client';
 import { floorplanRoutes } from './floorplans/routes';
 import type { IntentWriter } from './layouts/intent';
@@ -33,7 +34,7 @@ export type AppOptions = {
   layoutSeeds?: number;
   /** Who may use the routes that call an LLM (PLAN.md M6); without it, they're refused. */
   auth?: Auth;
-  /** What each account may spend on them a day: by default $1, by Vancouver's calendar. */
+  /** What each account may spend on them a day: by default $1 and 5 plans, by Vancouver's calendar. */
   allowance?: AllowanceConfig;
   /** The emails of the accounts that may use the internal pages (M7). */
   admins?: readonly string[];
@@ -47,7 +48,11 @@ export type AppOptions = {
   background?: (work: Promise<unknown>) => void;
 };
 
-export const DEFAULT_ALLOWANCE: AllowanceConfig = { dailyUsd: 1, timeZone: 'America/Vancouver' };
+export const DEFAULT_ALLOWANCE: AllowanceConfig = {
+  dailyUsd: 1,
+  dailyPlans: DEFAULT_DAILY_PLANS,
+  timeZone: 'America/Vancouver',
+};
 
 const ProductList = z.array(Product);
 

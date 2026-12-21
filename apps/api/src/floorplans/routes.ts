@@ -13,7 +13,7 @@ import { accountOf, type Auth, optionalAccountOf } from '../auth';
 import type { Db } from '../db/client';
 import { floorplans, products } from '../db/schema';
 import { ReadingCache } from '../plan-reader/cache';
-import { type PlanReader, ReaderError } from '../plan-reader/reader';
+import { type PlanReader, ReaderError, type ReaderResult } from '../plan-reader/reader';
 import type { Storage } from '../storage';
 import { recordUsage, type Spent } from '../usage';
 import { readImageInfo } from './image';
@@ -272,7 +272,7 @@ export function floorplanRoutes({ db, plans, dataDir, reader, auth, allowance }:
    */
   app.post('/:id/read', async (c) => {
     if (!reader) {
-      return c.json({ error: 'No plan reader is set up: add GEMINI_API_KEY to .env.' }, 503);
+      return c.json({ error: 'No plan reader is set up: add GEMINI_API_KEY or CLAUDE_API_KEY to .env.' }, 503);
     }
     const account = await accountOf(c, auth);
     if (account instanceof Response) return account;
@@ -295,6 +295,8 @@ export function floorplanRoutes({ db, plans, dataDir, reader, auth, allowance }:
     const mimeType = key.endsWith('.png') ? CONTENT_TYPES.png : CONTENT_TYPES.jpeg;
     const image = { bytes, mimeType, width, height };
     const log = (spent: Spent) => recordUsage(c.var.db, account, 'read_plan', plan.id, spent);
+    // Each reader answers in its own coordinates: a reading is kept as the one that gave it.
+    const by = (r: ReaderResult) => r.reader ?? reader;
     let result = replace ? undefined : await readings.get(image, reader);
     if (result) {
       await log({ model: reader.model, usage: NOTHING, cached: true });
@@ -306,20 +308,22 @@ export function floorplanRoutes({ db, plans, dataDir, reader, auth, allowance }:
       } catch (e) {
         // A reading that failed still cost what it used.
         const usage = (e instanceof ReaderError && e.usage) || NOTHING;
-        await log({ model: reader.model, usage, failed: true });
+        const model = (e instanceof ReaderError && e.model) || reader.model;
+        await log({ model, usage, failed: true });
         if (e instanceof ReaderError) return c.json({ error: e.message }, e.status);
         throw e;
       } finally {
         allowance?.release(account);
       }
-      await log({ model: result.model ?? reader.model, usage: result.usage ?? NOTHING });
-      await readings.put(image, reader, result);
+      const model = result.model ?? by(result).model;
+      await log({ model, usage: result.usage ?? NOTHING });
+      await readings.put(image, by(result), result);
     }
     // Reading takes minutes: the plan as saved now keeps anything saved meanwhile (its name, a
     // scale the user measured), and the reading replaces only what was traced.
     const latest = await load(c.var.db, plan.id);
     if (!latest) return c.json({ error: 'No such floor plan.' }, 404);
-    const read = applyReading({ ...latest, image: plan.image }, reader, result);
+    const read = applyReading({ ...latest, image: plan.image }, by(result), result);
     const [row] = await c.var.db
       .update(floorplans)
       .set({ ...read, updatedAt: new Date() })

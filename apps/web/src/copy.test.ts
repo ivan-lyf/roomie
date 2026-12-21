@@ -98,5 +98,6 @@ describe('copy', () => {
     const tomorrow = new Date(Date.now() + 86_400_000);
     expect(refusalText('allowance_reached', tomorrow)).toMatch(/tomorrow/);
     expect(refusalText('allowance_reached', tomorrow)).not.toMatch(/\$/);
+    expect(refusalText('plan_limit_reached', tomorrow)).toMatch(/plans.*tomorrow/);
   });
 });

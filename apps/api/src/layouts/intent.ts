@@ -12,6 +12,8 @@ import {
 } from '@roomie/schema';
 import { z } from 'zod';
 import { type ClaudeEffort, readerError, usageOf } from '../plan-reader/claude';
+import { orBackup } from '../plan-reader/backup';
+import { geminiGenerate, type GeminiRequestOptions } from '../plan-reader/gemini';
 import { ReaderError, type ReaderUsage, spent } from '../plan-reader/reader';
 import { type Candidates, candidatesText } from './candidates';
 import { describeHome } from './describe';
@@ -162,14 +164,9 @@ export function intentProblems(intent: LayoutIntent, request: IntentRequest): st
   return problems;
 }
 
-/** The intent in an answer; throws with what's wrong when it's cut off or malformed. */
-function readAnswer(message: Anthropic.Message): LayoutIntent {
-  if (message.stop_reason === 'refusal') {
-    const why = message.stop_details?.category ?? 'no reason given';
-    throw new ReaderError(`Claude declined to furnish the home (${why}).`, 502);
-  }
-  if (message.stop_reason === 'max_tokens') throw new Error('the answer was cut off');
-  const text = message.content.flatMap((b) => (b.type === 'text' ? [b.text] : [])).join('');
+/** The intent in an answer's text; throws with what's wrong when it's cut off or malformed. */
+function parseIntent({ text, cutOff }: Pick<Answer, 'text' | 'cutOff'>): LayoutIntent {
+  if (cutOff) throw new Error('the answer was cut off');
   let json: unknown;
   try {
     json = JSON.parse(text);
@@ -223,12 +220,33 @@ export function furnitureText(
   return lines.length > 0 ? lines.join('\n') : 'Nothing.';
 }
 
+/** One answer from a model, whichever it is. */
+type Answer = {
+  text: string;
+  cutOff: boolean;
+  model: string;
+  usage: ReaderUsage;
+  /** The answer as the conversation keeps it, to go on from. */
+  content: Anthropic.MessageParam['content'];
+};
+
+/** A model to furnish with: sends it the conversation so far, and gives its answer. */
+type Sender = {
+  /** What it's called in errors. */
+  name: string;
+  /** The model it asks first. */
+  model: string;
+  send(messages: Anthropic.MessageParam[], signal: AbortSignal): Promise<Answer>;
+};
+
 /**
- * An intent writer on the Claude API: one streamed request per home, and one more when the
- * answer is cut off, malformed or breaks the request's rules.
+ * An intent writer on any model: one request per home, and one more when the answer is cut off,
+ * malformed or breaks the request's rules.
  */
-export function claudeIntentWriter(options: IntentOptions): IntentWriter {
-  const client = options.client ?? new Anthropic({ apiKey: options.apiKey });
+function intentWriter(
+  sender: Sender,
+  options: { timeoutMs?: number | undefined; prompt?: IntentPrompt | undefined },
+): IntentWriter {
   const prompt = options.prompt ?? LAYOUT_INTENT_PROMPT;
 
   async function ask(
@@ -240,38 +258,23 @@ export function claudeIntentWriter(options: IntentOptions): IntentWriter {
     const timeout = AbortSignal.timeout(options.timeoutMs ?? TIMEOUT_MS);
     const both = signal ? AbortSignal.any([signal, timeout]) : timeout;
     const usage: ReaderUsage = { inputTokens: 0, outputTokens: 0 };
+    let model = sender.model;
     let last: { intent: LayoutIntent; problems: string[] } | undefined;
     let problem = '';
     try {
       for (let attempt = 0; attempt < 2; attempt++) {
-        let message: Anthropic.Message;
+        const answer = await sender.send(messages, both);
+        model = answer.model;
+        usage.inputTokens += answer.usage.inputTokens;
+        usage.outputTokens += answer.usage.outputTokens;
+        messages.push({ role: 'assistant', content: answer.content });
         try {
-          message = await client.messages
-            .stream(
-              {
-                model: options.model,
-                max_tokens: MAX_TOKENS,
-                output_config: { effort: options.effort, format: FORMAT },
-                messages,
-              },
-              { signal: both },
-            )
-            .finalMessage();
-        } catch (e) {
-          if (both.aborted) throw new ReaderError("Claude didn't answer in time.", 504);
-          throw readerError(e, options.model);
-        }
-        usage.inputTokens += usageOf(message).inputTokens;
-        usage.outputTokens += usageOf(message).outputTokens;
-        messages.push({ role: 'assistant', content: message.content });
-        try {
-          const intent = readAnswer(message);
+          const intent = parseIntent(answer);
           const problems = intentProblems(intent, request);
           last = { intent, problems };
           if (problems.length === 0) break;
           problem = problems.join('\n');
         } catch (e) {
-          if (e instanceof ReaderError) throw e;
           problem = e instanceof Error ? e.message : String(e);
         }
         if (attempt === 0) {
@@ -283,17 +286,19 @@ export function claudeIntentWriter(options: IntentOptions): IntentWriter {
           });
         }
       }
-      if (!last)
-        throw new ReaderError(`Claude's answer wasn't a usable intent, twice: ${problem}`, 502);
+      if (!last) {
+        const why = `${sender.name}'s answer wasn't a usable intent, twice: ${problem}`;
+        throw new ReaderError(why, 502);
+      }
     } catch (e) {
       // What was used before it failed still costs that.
       throw spent(e, usage);
     }
-    return { ...last, model: options.model, usage, durationMs: Date.now() - started, messages };
+    return { ...last, model, usage, durationMs: Date.now() - started, messages };
   }
 
   return {
-    model: options.model,
+    model: sender.model,
     promptVersion: prompt.version,
     write: (request, signal) =>
       ask([{ role: 'user', content: intentMessage(request, prompt) }], request, signal),
@@ -312,5 +317,160 @@ export function claudeIntentWriter(options: IntentOptions): IntentWriter {
         request,
         signal,
       ),
+  };
+}
+
+/** An intent writer on the Claude API, streaming. */
+export function claudeIntentWriter(options: IntentOptions): IntentWriter {
+  const client = options.client ?? new Anthropic({ apiKey: options.apiKey });
+  const { model, effort } = options;
+  return intentWriter(
+    {
+      name: 'Claude',
+      model,
+      async send(messages, signal) {
+        let message: Anthropic.Message;
+        try {
+          message = await client.messages
+            .stream(
+              {
+                model,
+                max_tokens: MAX_TOKENS,
+                output_config: { effort, format: FORMAT },
+                messages,
+              },
+              { signal },
+            )
+            .finalMessage();
+        } catch (e) {
+          if (signal.aborted) throw new ReaderError("Claude didn't answer in time.", 504);
+          throw readerError(e, model);
+        }
+        if (message.stop_reason === 'refusal') {
+          const why = message.stop_details?.category ?? 'no reason given';
+          const refused = new ReaderError(`Claude declined to furnish the home (${why}).`, 502);
+          throw spent(refused, usageOf(message));
+        }
+        return {
+          text: message.content.flatMap((b) => (b.type === 'text' ? [b.text] : [])).join(''),
+          cutOff: message.stop_reason === 'max_tokens',
+          model,
+          usage: usageOf(message),
+          content: message.content,
+        };
+      },
+    },
+    options,
+  );
+}
+
+/** LayoutIntent for Gemini, whose schemas have `enum` but not `const`. */
+export const GEMINI_INTENT_SCHEMA = (() => {
+  const plain = (node: unknown): unknown => {
+    if (Array.isArray(node)) return node.map(plain);
+    if (typeof node !== 'object' || node === null) return node;
+    return Object.fromEntries(
+      Object.entries(node)
+        .filter(([key]) => key !== '$schema')
+        .map(([key, value]) => (key === 'const' ? ['enum', [value]] : [key, plain(value)])),
+    );
+  };
+  return plain(z.toJSONSchema(LayoutIntent)) as Record<string, unknown>;
+})();
+
+const GEMINI_CONFIG = {
+  responseMimeType: 'application/json',
+  responseJsonSchema: GEMINI_INTENT_SCHEMA,
+  maxOutputTokens: MAX_TOKENS,
+};
+
+/** A message's text: all there is in one Gemini wrote, or was sent. */
+const textOf = (content: Anthropic.MessageParam['content']) =>
+  typeof content === 'string'
+    ? content
+    : content.flatMap((b) => (b.type === 'text' ? [b.text] : [])).join('');
+
+/**
+ * An intent writer on the Gemini API. A model that's busy or out of its quota hands over to the
+ * next. The conversation is kept as plain text, so Claude can go on from it.
+ */
+export function geminiIntentWriter(
+  options: GeminiRequestOptions & {
+    models: readonly string[];
+    timeoutMs?: number;
+    prompt?: IntentPrompt;
+  },
+): IntentWriter {
+  const [primary] = options.models;
+  if (!primary) throw new Error('The Gemini intent writer needs a model.');
+  return intentWriter(
+    {
+      name: 'Gemini',
+      model: primary,
+      async send(messages, signal) {
+        const contents = messages.map((m) => ({
+          role: m.role === 'assistant' ? 'model' : 'user',
+          parts: [{ text: textOf(m.content) }],
+        }));
+        const unavailable: ReaderError[] = [];
+        for (const model of options.models) {
+          try {
+            const answer = await geminiGenerate(
+              options,
+              model,
+              contents,
+              GEMINI_CONFIG,
+              'intent',
+              signal,
+            );
+            return {
+              text: answer.text,
+              cutOff: answer.finishReason === 'MAX_TOKENS',
+              model,
+              usage: answer.usage,
+              // Claude refuses an empty message.
+              content: answer.text || '(no answer)',
+            };
+          } catch (e) {
+            if (!(e instanceof ReaderError) || !e.unavailable) throw e;
+            unavailable.push(e);
+          }
+        }
+        const reasons = unavailable.map((e) => e.message).join(' ');
+        throw new ReaderError(`No Gemini model could furnish the home: ${reasons}`, 429, true);
+      },
+    },
+    options,
+  );
+}
+
+/** A writer that has `backup` furnish what `first` can't, and repair what the backup wrote. */
+export function writerWithBackup(first: IntentWriter, backup: IntentWriter): IntentWriter {
+  const models = { first: first.model, second: backup.model };
+  const byBackup = new WeakSet<IntentResult>();
+  const mark = (result: IntentResult) => {
+    byBackup.add(result);
+    return result;
+  };
+  return {
+    model: first.model,
+    promptVersion: first.promptVersion,
+    write: (request, signal) =>
+      orBackup(
+        models,
+        () => first.write(request, signal),
+        async () => mark(await backup.write(request, signal)),
+        signal,
+      ),
+    async repair(previous, request, feedback, signal) {
+      const again = async () => mark(await backup.repair(previous, request, feedback, signal));
+      if (byBackup.has(previous)) return again();
+      return orBackup(
+        models,
+        () => first.repair(previous, request, feedback, signal),
+        again,
+        signal,
+      );
+    },
   };
 }
