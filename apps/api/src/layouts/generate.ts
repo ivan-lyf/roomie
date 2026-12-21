@@ -25,7 +25,7 @@ import {
   type RoomIntent,
   type RoomProgress,
 } from '@roomie/schema';
-import type { ReaderUsage } from '../plan-reader/reader';
+import { ReaderError, type ReaderUsage } from '../plan-reader/reader';
 import type { RoomReviser } from '../ratings/revise';
 import { pickCandidates, shortName } from './candidates';
 import {
@@ -44,6 +44,8 @@ import {
 export const SEEDS = 8;
 /** How many times failed rooms go back to the LLM. */
 export const REPAIRS = 2;
+/** Too little time left to ask for a repair: even a quick model takes this long. */
+const MIN_REPAIR_MS = 15_000;
 
 /** What goes first when a home is over budget: the least needed. */
 const DROP_FIRST: Category[] = [
@@ -110,6 +112,11 @@ type SolveDeps = {
 
 export type GenerateDeps = SolveDeps & {
   writer: IntentWriter;
+  /**
+   * How long the LLM gets for all its answers, counted from the start with the solving between
+   * them. When it runs out, the home as last solved is kept. Without it, only each answer is timed.
+   */
+  llmTimeoutMs?: number;
   /** The first of the seeds to try, 1 unless more layouts of the same intent are wanted (M7). */
   firstSeed?: number;
   /** Each intent as it comes, to log if what follows fails. */
@@ -200,7 +207,14 @@ export async function generateHome(
   const seeds = Array.from({ length: deps.seeds ?? SEEDS }, (_, i) => first + i);
   deps.onProgress?.(inputs.roomIds.map((roomId) => ({ roomId, status: 'waiting' })));
 
-  let result: IntentResult = await deps.writer.write(request, deps.signal);
+  const deadline = Date.now() + (deps.llmTimeoutMs ?? Infinity);
+  const signals = [
+    ...(deps.signal ? [deps.signal] : []),
+    ...(deps.llmTimeoutMs !== undefined ? [AbortSignal.timeout(deps.llmTimeoutMs)] : []),
+  ];
+  const signal = signals.length > 0 ? AbortSignal.any(signals) : undefined;
+
+  let result: IntentResult = await deps.writer.write(request, signal);
   let usage = result.usage;
   let repairs = 0;
   let solved: Map<string, RoomSolution[]>;
@@ -212,8 +226,22 @@ export async function generateHome(
     });
     const feedback = problemsOf(plan, inputs, solved, products);
     if (feedback.length === 0 || repairs >= REPAIRS) break;
+    const usable = [...solved.values()].some((runs) => runs.some((r) => r.placements.length > 0));
+    if (usable && deadline - Date.now() < MIN_REPAIR_MS) break;
+    try {
+      result = await deps.writer.repair(result, request, feedback.join('\n'), signal);
+    } catch (e) {
+      // A repair only improves a home: when the LLM can't give one, what fits already is kept,
+      // and what doesn't is left out as it would be after the last repair.
+      if (!(e instanceof ReaderError) || !usable || deps.signal?.aborted) throw e;
+      console.warn(`A repair failed, keeping the home as it was: ${e.message}`);
+      if (e.usage && e.usage.inputTokens + e.usage.outputTokens > 0) {
+        usage = addUsage(usage, e.usage);
+        deps.onUsage?.(e.usage, e.model ?? result.model);
+      }
+      break;
+    }
     repairs++;
-    result = await deps.writer.repair(result, request, feedback.join('\n'), deps.signal);
     usage = addUsage(usage, result.usage);
     deps.onUsage?.(result.usage, result.model);
     deps.onIntent?.(result.intent);

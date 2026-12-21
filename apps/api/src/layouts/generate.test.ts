@@ -5,6 +5,7 @@ import catalog from '../../../../fixtures/catalog/products.json';
 import intentJson from '../../../../fixtures/plans/00-demo-1br/intent.json';
 import demo from '../../../../fixtures/plans/00-demo-1br/floorplan.json';
 import { generateHome, rearrangeIntent, rearrangeRoom } from './generate';
+import { ReaderError } from '../plan-reader/reader';
 import { intentMessage, type IntentRequest, type IntentResult, type IntentWriter } from './intent';
 
 const plan = Floorplan.parse(demo);
@@ -94,6 +95,80 @@ describe('generateHome', () => {
     expect(home.rooms[0]).toMatchObject({ roomId: 'r1', status: 'done' });
     expect(home.rooms[0]!.reasons!.length).toBeGreaterThan(0);
     expect(validateLayout(plan, home.winner.placements, byArticle)).toEqual([]);
+  });
+
+  describe('when a repair fails', () => {
+    const three = ['a', 'b', 'c'].map((ref) => ({ ref, articleNo: '900.000.10', why: '' }));
+    const crowded: LayoutIntent = {
+      ...intent,
+      rooms: [{ roomId: 'r1', items: three, relations: [] }, intent.rooms[1]!],
+    };
+    const failing = (error: Error) => ({
+      ...fakeWriter(crowded).writer,
+      repair: async () => {
+        throw error;
+      },
+    });
+
+    it('keeps the home as it was, valid, with what the repair used counted', async () => {
+      const error = new ReaderError("Gemini didn't answer in time.", 504);
+      error.usage = { inputTokens: 300, outputTokens: 20 };
+      const used: number[] = [];
+      const home = await generateHome(plan, inputs, {
+        writer: failing(error),
+        catalog: products,
+        seeds: 2,
+        onUsage: (u) => used.push(u.inputTokens),
+      });
+      expect(home.repairs).toBe(0);
+      expect(home.intent).toEqual(crowded);
+      expect(home.winner.placements.some((p) => p.roomId === 'r1')).toBe(true);
+      expect(home.winner.placements.some((p) => p.roomId === 'r2')).toBe(true);
+      expect(home.rooms[0]!.reasons!.length).toBeGreaterThan(0);
+      expect(validateLayout(plan, home.winner.placements, byArticle)).toEqual([]);
+      expect(home.usage).toEqual({ inputTokens: 1300, outputTokens: 520 });
+      expect(used).toEqual([1000, 300]);
+    });
+
+    it('still fails on a bug, or once whoever asked has gone', async () => {
+      const run = (error: Error, signal?: AbortSignal) =>
+        generateHome(plan, inputs, {
+          writer: failing(error),
+          catalog: products,
+          seeds: 1,
+          ...(signal && { signal }),
+        });
+      await expect(run(new TypeError('a bug'))).rejects.toThrow('a bug');
+      const late = new ReaderError('late', 504);
+      await expect(run(late, AbortSignal.abort())).rejects.toThrow('late');
+    });
+  });
+
+  it("asks for no repair without the time for one, and stops the LLM when it's up", async () => {
+    const bedroom = ['a', 'b', 'c'].map((ref) => ({ ref, articleNo: '900.000.10', why: '' }));
+    const { writer, feedback } = fakeWriter({
+      ...intent,
+      rooms: [{ roomId: 'r1', items: bedroom, relations: [] }, intent.rooms[1]!],
+    });
+    const home = await generateHome(plan, inputs, {
+      writer,
+      catalog: products,
+      seeds: 1,
+      llmTimeoutMs: 10_000,
+    });
+    expect(feedback).toEqual([]);
+    expect(home.winner.placements.length).toBeGreaterThan(0);
+
+    const slow: IntentWriter = {
+      ...writer,
+      write: (_, signal) =>
+        new Promise((_resolve, reject) => {
+          const stop = () => reject(new ReaderError("Gemini didn't answer in time.", 504));
+          signal!.addEventListener('abort', stop);
+        }),
+    };
+    const never = generateHome(plan, inputs, { writer: slow, catalog: products, llmTimeoutMs: 20 });
+    await expect(never).rejects.toThrow("didn't answer in time");
   });
 
   it('leaves out the least needed items to stay within budget', async () => {

@@ -40,6 +40,12 @@ export type LayoutOptions = {
   background?: ((work: Promise<unknown>) => void) | undefined;
 };
 
+/**
+ * How long the LLM gets over one furnishing, repairs included: a function on Vercel stops at
+ * 300 s (vercel.json), and placing the last answer and saving it take a while too.
+ */
+const LLM_TIMEOUT_MS = 240_000;
+
 /** How a generation runs, told where to report its progress, each intent and its usage. */
 type Run = (hooks: {
   onProgress: (rooms: RoomStatus[]) => void;
@@ -188,6 +194,7 @@ export function layoutRoutes({ db, writer, seeds, auth, allowance, background }:
         generateHome(plan, inputs.data, {
           writer,
           catalog,
+          llmTimeoutMs: LLM_TIMEOUT_MS,
           ...hooks,
           ...(seeds !== undefined && { seeds }),
         }),
@@ -211,7 +218,7 @@ export function layoutRoutes({ db, writer, seeds, auth, allowance, background }:
       return c.json({ error: "There's nothing in the room to rearrange." }, 400);
     }
     if (again.data.mode === 'new_pieces' && !writer) {
-      return c.json({ error: 'No CLAUDE_API_KEY is set, so rooms are furnished by hand.' }, 503);
+      return c.json({ error: 'No GEMINI_API_KEY or CLAUDE_API_KEY is set, so rooms are furnished by hand.' }, 503);
     }
     // New pieces ask the LLM; a rearrange doesn't, so anyone may.
     const account = again.data.mode === 'new_pieces' ? await accountOf(c, auth) : undefined;
@@ -241,7 +248,12 @@ export function layoutRoutes({ db, writer, seeds, auth, allowance, background }:
         plan,
         inputs,
         'new_pieces',
-        (hooks) => generateHome(plan, inputs, { writer: writer!, ...options, ...hooks }),
+        (hooks) => generateHome(plan, inputs, {
+            writer: writer!,
+            llmTimeoutMs: LLM_TIMEOUT_MS,
+            ...options,
+            ...hooks,
+          }),
         billing,
       );
     }
