@@ -107,6 +107,11 @@ export function refusalText(code: RefusalCode | undefined, resetsAt?: Date): str
         "You've used today's share. You can still move, swap and remove furniture. More is " +
         `available ${resetsAt && sameDay(resetsAt) ? 'later today' : 'tomorrow'}.`
       );
+    case 'plan_limit_reached':
+      return (
+        "You've added all the plans you can for today. You can still draw this one yourself. More " +
+        `are available ${resetsAt && sameDay(resetsAt) ? 'later today' : 'tomorrow'}.`
+      );
     case 'busy':
       return "We're still working on your last request. Try again in a moment.";
     case 'auth_unavailable':

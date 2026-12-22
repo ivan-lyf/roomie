@@ -7,11 +7,14 @@ import demo from '../../../../fixtures/plans/00-demo-1br/floorplan.json';
 import { pickCandidates } from './candidates';
 import {
   claudeIntentWriter,
+  GEMINI_INTENT_SCHEMA,
+  geminiIntentWriter,
   type IntentClient,
   type IntentRequest,
   inputsText,
   intentProblems,
   LAYOUT_INTENT_PROMPT,
+  writerWithBackup,
 } from './intent';
 
 const plan = Floorplan.parse(demo);
@@ -145,5 +148,86 @@ describe('claudeIntentWriter', () => {
     const repair = requests[1]!.messages;
     expect(repair).toHaveLength(3);
     expect(repair[2]!.content).toMatch(/couldn't place everything:\nThe 1.60 × 2.10 m bed/);
+  });
+});
+
+/** A Gemini that gives these answers in order: a text, or an HTTP status to fail with. */
+function fakeGemini(...answers: (string | number)[]) {
+  const requests: { url: string; contents: { role: string; parts: { text: string }[] }[] }[] = [];
+  const fake = (async (url: string, init: RequestInit) => {
+    requests.push({ url, ...(JSON.parse(init.body as string) as object) } as never);
+    const answer = answers.shift()!;
+    if (typeof answer === 'number') return new Response('{}', { status: answer });
+    return Response.json({
+      candidates: [{ content: { role: 'model', parts: [{ text: answer }] }, finishReason: 'STOP' }],
+      usageMetadata: { promptTokenCount: 800, candidatesTokenCount: 200, thoughtsTokenCount: 100 },
+    });
+  }) as unknown as typeof fetch;
+  const w = geminiIntentWriter({
+    apiKey: 'g',
+    models: ['gemini-a', 'gemini-b'],
+    fetch: fake,
+    busyRetryMs: [],
+  });
+  return { writer: w, requests };
+}
+
+const good = JSON.stringify(intent);
+
+describe('geminiIntentWriter', () => {
+  it('sends the same request, and reads the intent', async () => {
+    const { writer: gemini, requests } = fakeGemini(good);
+    const result = await gemini.write(request);
+    expect(result).toMatchObject({ intent, problems: [], model: 'gemini-a' });
+    expect(result.usage).toEqual({ inputTokens: 800, outputTokens: 300 });
+    expect(requests[0]!.contents[0]!.parts[0]!.text).toContain(LAYOUT_INTENT_PROMPT.text);
+  });
+
+  it('asks once more about a broken answer, and the next model when one is out of quota', async () => {
+    const { writer: gemini, requests } = fakeGemini('not json', 429, good);
+    const result = await gemini.write(request);
+    expect(result).toMatchObject({ problems: [], model: 'gemini-b' });
+    expect(requests[2]!.url).toContain('gemini-b');
+    expect(requests[2]!.contents.map((c) => c.role)).toEqual(['user', 'model', 'user']);
+    expect(requests[2]!.contents[2]!.parts[0]!.text).toMatch(/not JSON/);
+  });
+
+  it('has a schema without const, which Gemini ignores', () => {
+    const text = JSON.stringify(GEMINI_INTENT_SCHEMA);
+    expect(text).not.toContain('"const"');
+    expect(text).toContain('"enum":["against_wall"]');
+  });
+});
+
+describe('writerWithBackup', () => {
+  it("has Claude furnish when Gemini can't, and repair its own work", async () => {
+    const { writer: gemini, requests: toGemini } = fakeGemini(429, 429);
+    const { client, requests } = fakeClaude(message(good), message(good));
+    const both = writerWithBackup(gemini, writer(client));
+    expect(both.model).toBe('gemini-a');
+    const first = await both.write(request);
+    expect(first.model).toBe('claude-test');
+    await both.repair(first, request, 'The bed is too big.');
+    expect(toGemini).toHaveLength(2);
+    expect(requests).toHaveLength(2);
+  });
+
+  it("has Claude go on from Gemini's conversation when a repair fails", async () => {
+    const { writer: gemini } = fakeGemini(good, 503, 503);
+    const { client, requests } = fakeClaude(message(good));
+    const both = writerWithBackup(gemini, writer(client));
+    const first = await both.write(request);
+    expect(first.model).toBe('gemini-a');
+    const repaired = await both.repair(first, request, 'The bed is too big.');
+    expect(repaired.model).toBe('claude-test');
+    expect(requests[0]!.messages[1]).toEqual({ role: 'assistant', content: good });
+  });
+
+  it("doesn't ask Claude once whoever asked has gone", async () => {
+    const { writer: gemini } = fakeGemini(429, 429);
+    const { client, requests } = fakeClaude(message(good));
+    const gone = AbortSignal.abort();
+    await expect(writerWithBackup(gemini, writer(client)).write(request, gone)).rejects.toThrow();
+    expect(requests).toEqual([]);
   });
 });

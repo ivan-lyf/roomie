@@ -415,10 +415,13 @@ Sign-in exists only to limit token use per account.
 
 **The allowance.** `DAILY_ALLOWANCE_USD` per account (default $1.00: about ten Opus readings, or a hundred and more furnishings on Haiku), counted by calendar day in `ALLOWANCE_TIME_ZONE` (default `America/Vancouver`). A request goes ahead only if what the account spent today, plus what one such request usually costs on the configured model, stays within it, so a day can't run far over. One LLM request per account at a time, so two can't both slip under the limit. The refusals carry a reason code the app turns into words:
 
+**Gemini first, and plans a day** (2026-12-21). Gemini now reads plans and furnishes homes by default, and Claude steps in when Gemini is out of quota, busy, too slow (180 s) or gives no usable answer (`plan-reader/backup.ts`); `PLAN_READER=claude` and `LAYOUT_WRITER=claude` use Claude alone. Usage is logged and priced as the model that answered. Gemini's free tier costs $0, so the dollar allowance never stops it: an account may also have `DAILY_PLAN_LIMIT` plans read a day (default 5; cached and failed readings don't count). Furnishing has no count of its own. The LLM gets 240 s over one furnishing, repairs included, to stay within Vercel's 300 s; when a repair fails or there's no time for one, what already fits is kept. Gemini's quota is shared by every account, and its furnished homes haven't been rated like Haiku's were (M4).
+
 | Code | Status | When | The app says |
 |---|---|---|---|
 | `sign_in_required` | 401 | No token, or one that doesn't check out | Sign in to have the AI do this (and it shows how) |
 | `allowance_reached` | 429 | Today's spend plus one more would pass the allowance | You've used today's AI allowance; it's back at midnight. You can still edit by hand |
+| `plan_limit_reached` | 429 | Today's plans have all been read | You've added all the plans you can for today. You can still draw this one yourself |
 | `busy` | 409 | The account has an LLM request running | Wait for the one under way |
 | `auth_unavailable` | 503 | Sign-in isn't set up on the server | AI steps aren't available here |
 

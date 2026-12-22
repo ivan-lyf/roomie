@@ -6,6 +6,7 @@ import { z } from 'zod';
 export const RefusalCode = z.enum([
   'sign_in_required',
   'allowance_reached',
+  'plan_limit_reached',
   'busy',
   'auth_unavailable',
   'admin_only',

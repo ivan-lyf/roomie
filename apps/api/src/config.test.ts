@@ -19,10 +19,12 @@ describe('loadConfig', () => {
       storage: undefined,
       plansStorage: undefined,
       reader: undefined,
+      readerBackup: undefined,
       readers: {},
       layout: undefined,
+      writers: {},
       auth: undefined,
-      allowance: { dailyUsd: 1, timeZone: 'America/Vancouver' },
+      allowance: { dailyUsd: 1, dailyPlans: 5, timeZone: 'America/Vancouver' },
       admins: [],
     });
   });
@@ -47,8 +49,13 @@ describe('loadConfig', () => {
   });
 
   it('reads the daily allowance and its time zone', () => {
-    const config = loadConfig({ DAILY_ALLOWANCE_USD: '0.5', ALLOWANCE_TIME_ZONE: 'Europe/Paris' });
-    expect(config.allowance).toEqual({ dailyUsd: 0.5, timeZone: 'Europe/Paris' });
+    const config = loadConfig({
+      DAILY_ALLOWANCE_USD: '0.5',
+      DAILY_PLAN_LIMIT: '3',
+      ALLOWANCE_TIME_ZONE: 'Europe/Paris',
+    });
+    expect(config.allowance).toEqual({ dailyUsd: 0.5, dailyPlans: 3, timeZone: 'Europe/Paris' });
+    expect(() => loadConfig({ DAILY_PLAN_LIMIT: '1.5' })).toThrow();
     expect(loadConfig({ DAILY_ALLOWANCE_USD: '0' }).allowance.dailyUsd).toBe(0);
     expect(() => loadConfig({ ALLOWANCE_TIME_ZONE: 'Mars/Olympus' })).toThrow(/time zone/);
     expect(() => loadConfig({ DAILY_ALLOWANCE_USD: '-1' })).toThrow();
@@ -63,6 +70,24 @@ describe('loadConfig', () => {
     const set = { CLAUDE_API_KEY: 'c', LAYOUT_MODEL: 'claude-sonnet-5-5', LAYOUT_EFFORT: 'low' };
     expect(loadConfig(set).layout).toMatchObject({ model: 'claude-sonnet-5-5', effort: 'low' });
     expect(loadConfig({ GEMINI_API_KEY: 'g' }).layout).toBeUndefined();
+  });
+
+  it('asks Gemini first and Claude as its backup, unless told to use one', () => {
+    const both = { GEMINI_API_KEY: 'g', CLAUDE_API_KEY: 'c' };
+    const config = loadConfig(both);
+    expect(config.reader?.provider).toBe('gemini');
+    expect(config.readerBackup?.provider).toBe('claude');
+    expect(config.writers).toMatchObject({
+      gemini: { models: DEFAULT_GEMINI_MODELS },
+      claude: { model: 'claude-haiku-5-5' },
+    });
+    const claude = loadConfig({ ...both, PLAN_READER: 'claude', LAYOUT_WRITER: 'claude' });
+    expect(claude.readerBackup).toBeUndefined();
+    expect(claude.writers.gemini).toBeUndefined();
+    expect(loadConfig({ GEMINI_API_KEY: 'g' }).readerBackup).toBeUndefined();
+    expect(Object.keys(loadConfig({ GEMINI_API_KEY: 'g' }).writers)).toEqual(['gemini']);
+    expect(loadConfig({ ...both, LAYOUT_WRITER: 'none' }).writers).toEqual({});
+    expect(() => loadConfig({ LAYOUT_WRITER: 'gemini' })).toThrow(/needs GEMINI_API_KEY/);
   });
 
   it('reads plans with Gemini when there is a key, unless told not to', () => {

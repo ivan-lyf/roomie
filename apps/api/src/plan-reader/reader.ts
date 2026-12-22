@@ -27,6 +27,8 @@ export type ReaderResult = {
   plan: RawPlan;
   usage?: ReaderUsage;
   durationMs: number;
+  /** The reader that answered, when it wasn't the one asked: its backup (backup.ts). */
+  reader?: PlanReader;
 };
 
 /**
@@ -51,6 +53,8 @@ export interface PlanReader {
 export class ReaderError extends Error {
   /** What the calls made before it failed used: a failure still costs that (PLAN.md M6). */
   usage: ReaderUsage | undefined;
+  /** The model that used it, when it wasn't the one asked first. */
+  model: string | undefined;
 
   constructor(
     message: string,
@@ -64,6 +68,12 @@ export class ReaderError extends Error {
 
 /** A `ReaderError` with what was used before it; other errors as they are. */
 export function spent(e: unknown, usage: ReaderUsage): unknown {
-  if (e instanceof ReaderError) e.usage = { ...usage };
+  if (e instanceof ReaderError) {
+    // On top of what the call that failed says it used itself.
+    e.usage = {
+      inputTokens: usage.inputTokens + (e.usage?.inputTokens ?? 0),
+      outputTokens: usage.outputTokens + (e.usage?.outputTokens ?? 0),
+    };
+  }
   return e;
 }

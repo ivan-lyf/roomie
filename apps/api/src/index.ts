@@ -3,9 +3,10 @@ import { createApp } from './app';
 import { type Auth, signingKeyCount, supabaseVerifier } from './auth';
 import { loadConfig } from './config';
 import { createDb } from './db/client';
-import { claudeIntentWriter } from './layouts/intent';
+import { claudeIntentWriter, geminiIntentWriter, writerWithBackup } from './layouts/intent';
 import { claudeNoteReader } from './ratings/notes';
 import { claudeRoomReviser } from './ratings/revise';
+import { FIRST_TIMEOUT_MS, readerWithBackup } from './plan-reader/backup';
 import { claudeReader } from './plan-reader/claude';
 import { geminiReader } from './plan-reader/gemini';
 import { createStorage } from './storage';
@@ -15,15 +16,29 @@ const db = config.databaseUrl ? createDb(config.databaseUrl) : undefined;
 if (!db) console.warn('DATABASE_URL is not set, so /api/products answers 503 (see .env.example).');
 const storage = config.storage ? createStorage(config.storage) : undefined;
 const plans = config.plansStorage ? createStorage(config.plansStorage) : undefined;
-const reader =
+// Gemini is asked first; Claude, when there's a key for it, when Gemini fails.
+const first = (backup: unknown) => (backup ? { timeoutMs: FIRST_TIMEOUT_MS } : {});
+const readerBackup = config.readerBackup && claudeReader(config.readerBackup);
+const mainReader =
   config.reader &&
-  (config.reader.provider === 'claude' ? claudeReader(config.reader) : geminiReader(config.reader));
+  (config.reader.provider === 'claude'
+    ? claudeReader(config.reader)
+    : geminiReader({ ...config.reader, ...first(readerBackup) }));
+const reader =
+  mainReader && readerBackup ? readerWithBackup(mainReader, readerBackup) : mainReader;
 if (!reader) console.warn('No GEMINI_API_KEY or CLAUDE_API_KEY, so plans are traced by hand.');
-const layoutWriter = config.layout && claudeIntentWriter(config.layout);
-// Rating notes are read by the same model that furnishes homes (PLAN.md M7).
+const { writers } = config;
+const claudeWriter = writers.claude && claudeIntentWriter(writers.claude);
+const geminiWriter =
+  writers.gemini && geminiIntentWriter({ ...writers.gemini, ...first(claudeWriter) });
+const layoutWriter =
+  geminiWriter && claudeWriter
+    ? writerWithBackup(geminiWriter, claudeWriter)
+    : (geminiWriter ?? claudeWriter);
+// Rating notes are read by Claude, whatever furnishes homes (PLAN.md M7).
 const noteReader = config.layout && claudeNoteReader(config.layout);
 const roomReviser = config.layout && claudeRoomReviser(config.layout);
-if (!layoutWriter) console.warn('No CLAUDE_API_KEY, so homes are furnished by hand.');
+if (!layoutWriter) console.warn('No GEMINI_API_KEY or CLAUDE_API_KEY, so homes are furnished by hand.');
 const auth: Auth | undefined =
   config.auth?.kind === 'supabase'
     ? { kind: 'verify', verify: supabaseVerifier(config.auth.url) }

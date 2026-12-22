@@ -5,6 +5,7 @@ import { Floorplan, type RawPlan, Usage } from '@roomie/schema';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { createApp, type AppOptions } from '../app';
 import { usage } from '../db/schema';
+import { readerWithBackup } from '../plan-reader/backup';
 import { type PlanImage, type PlanReader, ReaderError } from '../plan-reader/reader';
 import { testDb } from '../test/db';
 import { demoRawPlan, pngHeader } from '../test/fixtures';
@@ -222,5 +223,50 @@ describe('reading needs an account within its allowance', () => {
     expect(await again.json()).toMatchObject({ code: 'allowance_reached' });
     expect((await spent.request(`/api/floorplans/${second.id}/read`, signedIn)).status).toBe(200);
     expect(images).toHaveLength(1);
+  });
+
+  it("refuses a plan past the day's limit", async () => {
+    const [first, second] = [await uploaded(), await uploaded()];
+    const { reader, images } = fakeReader();
+    const one = app({ reader, auth, allowance: { dailyUsd: 1, dailyPlans: 1, timeZone: 'UTC' } });
+    const ok = await one.request(`/api/floorplans/${first.id}/read`, signedIn);
+    expect(ok.status).toBe(200);
+    const no = await one.request(`/api/floorplans/${second.id}/read?replace=1`, signedIn);
+    expect(no.status).toBe(429);
+    expect(await no.json()).toMatchObject({ code: 'plan_limit_reached' });
+    expect(images).toHaveLength(1);
+  });
+
+  it('has the backup read what the first reader cannot, and records it as its own', async () => {
+    const [first, second] = [await uploaded(), await uploaded()];
+    const busy = new ReaderError('Gemini is too busy.', 502, true);
+    const claude: PlanReader = {
+      ...fakeReader().reader,
+      provider: 'claude',
+      model: 'claude-opus-5-5',
+      promptVersion: 'plan-read-claude.v1',
+    };
+    const signed = app({ reader: readerWithBackup(fakeReader(busy).reader, claude), auth });
+    const res = await signed.request(`/api/floorplans/${first.id}/read`, signedIn);
+    expect(res.status).toBe(200);
+    expect(Floorplan.parse(await res.json()).reading).toMatchObject({
+      provider: 'claude',
+      model: 'claude-opus-5-5',
+      promptVersion: 'plan-read-claude.v1',
+    });
+    // Priced as Claude: $4 and $20 per million tokens, for 10 in and 5 out.
+    expect(await rows()).toMatchObject([{ model: 'claude-opus-5-5', costUsd: 0.00014 }]);
+
+    // Both down: the answer says why, and what the backup used is logged as its own.
+    const down = new ReaderError('Claude: 500', 502);
+    down.usage = { inputTokens: 100, outputTokens: 10 };
+    const broken = { ...fakeReader(down).reader, model: 'claude-opus-5-5' };
+    const failing = app({ reader: readerWithBackup(fakeReader(busy).reader, broken), auth });
+    const failed = await failing.request(`/api/floorplans/${second.id}/read?replace=1`, signedIn);
+    expect(failed.status).toBe(502);
+    expect(await failed.json()).toMatchObject({
+      error: expect.stringMatching(/too busy.*backup failed too: Claude: 500/),
+    });
+    expect((await rows())[1]).toMatchObject({ model: 'claude-opus-5-5', inputTokens: 100 });
   });
 });

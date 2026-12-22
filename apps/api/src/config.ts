@@ -26,6 +26,9 @@ export const DEFAULT_CLAUDE_MODEL = 'claude-opus-5-5';
  */
 export const DEFAULT_LAYOUT_MODEL = 'claude-haiku-5-5';
 
+/** How many plans each account may have read a day when DAILY_PLAN_LIMIT doesn't say. */
+export const DEFAULT_DAILY_PLANS = 5;
+
 /** Treat empty values in .env as unset. */
 const unsetIfEmpty = <T extends z.ZodType>(schema: T) =>
   z.preprocess((v) => (v === '' ? undefined : v), schema);
@@ -46,8 +49,8 @@ const Env = z.object({
   STORAGE_BUCKET: optional(),
   /** Uploaded plan images, in a second private bucket on the same service. */
   STORAGE_PLANS_BUCKET: unsetIfEmpty(z.string().default('plans')),
-  // The vision model that reads uploaded plans: Gemini when there's a key, else Claude when
-  // there's one, unless set to one of them or to none.
+  // The vision model that reads uploaded plans: Gemini when there's a key, with Claude as its
+  // backup when there's one of those too; Claude alone when set to it, or without a Gemini key.
   PLAN_READER: unsetIfEmpty(z.enum(['gemini', 'claude', 'none']).optional()),
   GEMINI_API_KEY: optional(),
   /** One model, or several separated by commas, tried in order. */
@@ -57,7 +60,9 @@ const Env = z.object({
   ANTHROPIC_API_KEY: optional(),
   CLAUDE_MODEL: unsetIfEmpty(z.string().default(DEFAULT_CLAUDE_MODEL)),
   CLAUDE_EFFORT: unsetIfEmpty(z.enum(['low', 'medium', 'high', 'xhigh', 'max']).default('medium')),
-  /** The Claude model that furnishes homes (PLAN.md M4), on the same key. */
+  /** What furnishes homes (PLAN.md M4): chosen as PLAN_READER is, on the same keys. */
+  LAYOUT_WRITER: unsetIfEmpty(z.enum(['gemini', 'claude', 'none']).optional()),
+  /** The Claude model that furnishes homes. */
   LAYOUT_MODEL: unsetIfEmpty(z.string().default(DEFAULT_LAYOUT_MODEL)),
   LAYOUT_EFFORT: unsetIfEmpty(z.enum(['low', 'medium', 'high', 'xhigh', 'max']).default('medium')),
   // Sign-in (PLAN.md M6): the Supabase project whose sessions the routes that call an LLM accept.
@@ -67,6 +72,8 @@ const Env = z.object({
   NODE_ENV: optional(),
   /** What each account may spend on LLM calls a day, in US dollars. */
   DAILY_ALLOWANCE_USD: unsetIfEmpty(z.coerce.number().nonnegative().default(1)),
+  /** How many plans each account may have read a day, whatever they cost: Gemini's are free. */
+  DAILY_PLAN_LIMIT: unsetIfEmpty(z.coerce.number().int().nonnegative().default(DEFAULT_DAILY_PLANS)),
   /** Where the allowance's day starts and ends. */
   ALLOWANCE_TIME_ZONE: unsetIfEmpty(z.string().default('America/Vancouver')),
   /** Who may use the internal rating page (PLAN.md M7): sign-in emails, separated by commas. */
@@ -100,13 +107,17 @@ export type Config = {
   plansStorage: StorageConfig | undefined;
   /** Without one, plans are traced by hand. */
   reader: ReaderConfig | undefined;
+  /** What reads a plan the reader can't. */
+  readerBackup: ClaudeReaderConfig | undefined;
   /** Every reader there's a key for, for `plans:eval --provider`. */
   readers: { gemini?: GeminiReaderConfig; claude?: ClaudeReaderConfig };
-  /** Without a Claude key, homes are furnished by hand. */
+  /** Claude, for furnishing and for the rating page and its scripts, which only use Claude. */
   layout: LayoutConfig | undefined;
+  /** What furnishes homes: Gemini, Claude, or both, Claude being Gemini's backup (M4). */
+  writers: { gemini?: GeminiReaderConfig; claude?: LayoutConfig };
   /** Without it, the routes that call an LLM are refused. */
   auth: AuthConfig | undefined;
-  allowance: { dailyUsd: number; timeZone: string };
+  allowance: { dailyUsd: number; dailyPlans: number; timeZone: string };
   /** The emails of the accounts that may rate layouts, in lower case. */
   admins: string[];
 };
@@ -119,20 +130,32 @@ export function loadConfig(env: Record<string, string | undefined> = process.env
   const e = parsed.data;
   const storage = storageConfig(e);
   const [gemini, claude] = [geminiConfig(e), claudeConfig(e)];
+  const reader = readerConfig(e);
+  const layout = claude && {
+    apiKey: claude.apiKey,
+    model: e.LAYOUT_MODEL,
+    effort: e.LAYOUT_EFFORT,
+  };
   return {
     port: e.PORT,
     databaseUrl: e.DATABASE_URL,
     dataDir: e.DATA_DIR,
     storage,
     plansStorage: storage && { ...storage, bucket: e.STORAGE_PLANS_BUCKET },
-    reader: readerConfig(e),
+    reader,
+    readerBackup: reader?.provider === 'gemini' ? claude : undefined,
     readers: {
       ...(gemini && { gemini }),
       ...(claude && { claude }),
     },
-    layout: claude && { apiKey: claude.apiKey, model: e.LAYOUT_MODEL, effort: e.LAYOUT_EFFORT },
+    layout,
+    writers: writersConfig(e, gemini, layout),
     auth: authConfig(e),
-    allowance: { dailyUsd: e.DAILY_ALLOWANCE_USD, timeZone: timeZone(e.ALLOWANCE_TIME_ZONE) },
+    allowance: {
+      dailyUsd: e.DAILY_ALLOWANCE_USD,
+      dailyPlans: e.DAILY_PLAN_LIMIT,
+      timeZone: timeZone(e.ALLOWANCE_TIME_ZONE),
+    },
     admins: (e.ADMIN_EMAILS ?? '')
       .split(',')
       .map((a) => a.trim().toLowerCase())
@@ -174,6 +197,24 @@ function readerConfig(e: z.infer<typeof Env>): ReaderConfig | undefined {
   }
   if (e.PLAN_READER === 'claude') return claude;
   return gemini ?? claude;
+}
+
+function writersConfig(
+  e: z.infer<typeof Env>,
+  gemini: GeminiReaderConfig | undefined,
+  claude: LayoutConfig | undefined,
+): Config['writers'] {
+  if (e.LAYOUT_WRITER === 'none') return {};
+  if (e.LAYOUT_WRITER === 'gemini' && !gemini) {
+    throw new Error('Invalid environment: LAYOUT_WRITER=gemini needs GEMINI_API_KEY');
+  }
+  if (e.LAYOUT_WRITER === 'claude' && !claude) {
+    throw new Error('Invalid environment: LAYOUT_WRITER=claude needs CLAUDE_API_KEY');
+  }
+  return {
+    ...(gemini && e.LAYOUT_WRITER !== 'claude' && { gemini }),
+    ...(claude && { claude }),
+  };
 }
 
 function geminiConfig(e: z.infer<typeof Env>): GeminiReaderConfig | undefined {
